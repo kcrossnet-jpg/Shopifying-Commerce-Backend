@@ -1,0 +1,6 @@
+{
+  "name": "KCross India Beauty Store — Commerce Backend",
+  "description": "Shopify-style product image and price control backend connected to KCross India Beauty Store.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

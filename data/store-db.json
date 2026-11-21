@@ -1,0 +1,224 @@
+{
+  "products": [
+    {
+      "id": "prod_kumkumadi_01",
+      "title": "Kashmiri Saffron Kumkumadi Radiance Elixir",
+      "handle": "kashmiri-saffron-kumkumadi-radiance-elixir",
+      "sku": "KCB-SER-001",
+      "category": "Serums & Elixirs",
+      "description": "Cold-infused Pampore saffron, red sandalwood, and 16 Ayurvedic botanicals in a lightweight facial oil serum designed to restore overnight luminosity.",
+      "status": "active",
+      "price": 1899,
+      "compareAtPrice": 2299,
+      "costPerItem": 640,
+      "gstRate": 18,
+      "stock": 48,
+      "updatedAt": "2026-11-14T11:45:43.009Z",
+      "images": [
+        {
+          "id": "img_kumkumadi_1",
+          "url": "/src/assets/images/product_kumkumadi_serum_1794656497046.jpg",
+          "alt": "Kashmiri Saffron Kumkumadi Radiance Elixir amber dropper bottle",
+          "isPrimary": true,
+          "position": 0
+        },
+        {
+          "id": "img_kumkumadi_2",
+          "url": "/src/assets/images/hero_kcross_beauty_1794656496755.jpg",
+          "alt": "KCross India Beauty Store botanical apothecary flatlay",
+          "isPrimary": false,
+          "position": 1
+        }
+      ]
+    },
+    {
+      "id": "prod_rosewater_02",
+      "title": "Kannauj Damask Rosewater Toning Mist",
+      "handle": "kannauj-damask-rosewater-toning-mist",
+      "sku": "KCB-MST-002",
+      "category": "Tonics & Mists",
+      "description": "Single-origin steam-distilled Rosa damascena hydrosol harvested in Kannauj. Calms reactive skin and preps moisture barriers prior to serums.",
+      "status": "active",
+      "price": 899,
+      "compareAtPrice": 1099,
+      "costPerItem": 285,
+      "gstRate": 18,
+      "stock": 86,
+      "updatedAt": "2026-11-14T11:47:02.739Z",
+      "images": [
+        {
+          "id": "img_rose_1",
+          "url": "/src/assets/images/product_rosewater_mist_1794656496647.jpg",
+          "alt": "Kannauj Damask Rosewater Toning Mist frosted spray bottle",
+          "isPrimary": true,
+          "position": 0
+        }
+      ]
+    },
+    {
+      "id": "prod_turmeric_03",
+      "title": "Kasturi Turmeric & Wild Honey Gel Cleanser",
+      "handle": "kasturi-turmeric-wild-honey-gel-cleanser",
+      "sku": "KCB-CLN-003",
+      "category": "Cleansers",
+      "description": "Non-stripping sulphate-free botanical gel cleanser formulated with non-staining Kasturi Manjal turmeric, raw forest honey, and licorice root.",
+      "status": "active",
+      "price": 1149,
+      "compareAtPrice": 1399,
+      "costPerItem": 390,
+      "gstRate": 18,
+      "stock": 64,
+      "updatedAt": "2026-11-14T11:45:43.009Z",
+      "images": [
+        {
+          "id": "img_cleanser_1",
+          "url": "/src/assets/images/product_turmeric_cleanser_1794656498183.jpg",
+          "alt": "Kasturi Turmeric and Wild Honey Gel Cleanser pump bottle",
+          "isPrimary": true,
+          "position": 0
+        }
+      ]
+    },
+    {
+      "id": "prod_hibiscus_04",
+      "title": "Pressed Hibiscus & Desi Ghee Lip & Cheek Balm",
+      "handle": "pressed-hibiscus-desi-ghee-lip-cheek-balm",
+      "sku": "KCB-LIP-004",
+      "category": "Lip & Cheek",
+      "description": "Buildable crimson botanical tint whipped with washed A2 cow ghee, kokum butter, and cold-pressed hibiscus petal extract.",
+      "status": "active",
+      "price": 699,
+      "compareAtPrice": 849,
+      "costPerItem": 210,
+      "gstRate": 12,
+      "stock": 112,
+      "updatedAt": "2026-11-14T11:45:43.009Z",
+      "images": [
+        {
+          "id": "img_hibiscus_1",
+          "url": "/src/assets/images/product_hibiscus_lip_tint_1794656498009.jpg",
+          "alt": "Pressed Hibiscus and Desi Ghee Lip and Cheek Balm glass jar",
+          "isPrimary": true,
+          "position": 0
+        }
+      ]
+    },
+    {
+      "id": "prod_bhringraj_05",
+      "title": "Bhringraj & Black Sesame Root Hair Oil",
+      "handle": "bhringraj-black-sesame-root-hair-oil",
+      "sku": "KCB-HAR-005",
+      "category": "Hair Care",
+      "description": "Slow-simmered iron-vessel infusion of Bhringraj leaves, wild amla, brahmi, and cold-pressed black sesame oil for scalp vitality.",
+      "status": "active",
+      "price": 1299,
+      "compareAtPrice": 1549,
+      "costPerItem": 420,
+      "gstRate": 12,
+      "stock": 39,
+      "updatedAt": "2026-11-14T11:45:43.009Z",
+      "images": [
+        {
+          "id": "img_bhringraj_1",
+          "url": "/src/assets/images/product_bhringraj_hair_oil_1794656498111.jpg",
+          "alt": "Bhringraj and Black Sesame Root Hair Oil apothecary bottle",
+          "isPrimary": true,
+          "position": 0
+        }
+      ]
+    }
+  ],
+  "priceLogs": [
+    {
+      "id": "plog_6c32e865",
+      "productId": "prod_rosewater_02",
+      "productTitle": "Kannauj Damask Rosewater Toning Mist",
+      "sku": "KCB-MST-002",
+      "oldPrice": 949,
+      "newPrice": 899,
+      "oldCompareAtPrice": 1099,
+      "newCompareAtPrice": 1099,
+      "source": "inline",
+      "note": "Inline catalog price adjustment",
+      "createdAt": "2026-11-14T11:47:02.739Z"
+    },
+    {
+      "id": "plog_a60a7c2c",
+      "productId": "prod_rosewater_02",
+      "productTitle": "Kannauj Damask Rosewater Toning Mist",
+      "sku": "KCB-MST-002",
+      "oldPrice": 899,
+      "newPrice": 949,
+      "oldCompareAtPrice": 1099,
+      "newCompareAtPrice": 1099,
+      "source": "inline",
+      "note": "Inline catalog price adjustment",
+      "createdAt": "2026-11-14T11:46:10.482Z"
+    },
+    {
+      "id": "plog_seed_1",
+      "productId": "prod_kumkumadi_01",
+      "productTitle": "Kashmiri Saffron Kumkumadi Radiance Elixir",
+      "sku": "KCB-SER-001",
+      "oldPrice": 2199,
+      "newPrice": 1899,
+      "oldCompareAtPrice": 2299,
+      "newCompareAtPrice": 2299,
+      "source": "inline",
+      "note": "Festive seasonal price calibration",
+      "createdAt": "2026-11-14T05:45:43.009Z"
+    },
+    {
+      "id": "plog_seed_2",
+      "productId": "prod_hibiscus_04",
+      "productTitle": "Pressed Hibiscus & Desi Ghee Lip & Cheek Balm",
+      "sku": "KCB-LIP-004",
+      "oldPrice": 749,
+      "newPrice": 699,
+      "oldCompareAtPrice": 849,
+      "newCompareAtPrice": 849,
+      "source": "bulk",
+      "note": "End-in-99 psychological price alignment",
+      "createdAt": "2026-11-14T09:45:43.009Z"
+    }
+  ],
+  "connection": {
+    "storeName": "KCross India Beauty Store",
+    "domain": "https://kcrossindiabeautystore.com",
+    "currency": "INR",
+    "apiKey": "kcb_live_84f9e2c1a7b34092d11e",
+    "webhookUrl": "https://kcrossindiabeautystore.com/api/webhooks/catalog-sync",
+    "webhookEnabled": true,
+    "autoSyncStorefront": true,
+    "lastSyncAt": "2026-11-21T10:00:54.524Z",
+    "syncStatus": "connected",
+    "tagline": "India Beauty Commerce"
+  },
+  "webhookLogs": [
+    {
+      "id": "wh_9a87fa5b",
+      "event": "catalog.price.updated",
+      "payloadSummary": "Synced \"Kannauj Damask Rosewater Toning Mist\" (₹899, 1 images) to KCross India Beauty Store",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-11-14T11:47:02.739Z"
+    },
+    {
+      "id": "wh_7d29fbbb",
+      "event": "catalog.price.updated",
+      "payloadSummary": "Synced \"Kannauj Damask Rosewater Toning Mist\" (₹949, 1 images) to KCross India Beauty Store",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-11-14T11:46:10.482Z"
+    },
+    {
+      "id": "wh_seed_1",
+      "event": "catalog.price.updated",
+      "payloadSummary": "Synced 5 active products & live INR prices to KCross India Beauty Store",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-11-14T11:45:43.009Z"
+    }
+  ],
+  "orders": []
+}
