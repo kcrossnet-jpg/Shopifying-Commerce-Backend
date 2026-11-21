@@ -29,7 +29,8 @@
           "isPrimary": false,
           "position": 1
         }
-      ]
+      ],
+      "reorderLevel": 15
     },
     {
       "id": "prod_rosewater_02",
@@ -53,7 +54,8 @@
           "isPrimary": true,
           "position": 0
         }
-      ]
+      ],
+      "reorderLevel": 15
     },
     {
       "id": "prod_turmeric_03",
@@ -77,7 +79,8 @@
           "isPrimary": true,
           "position": 0
         }
-      ]
+      ],
+      "reorderLevel": 15
     },
     {
       "id": "prod_hibiscus_04",
@@ -101,7 +104,8 @@
           "isPrimary": true,
           "position": 0
         }
-      ]
+      ],
+      "reorderLevel": 15
     },
     {
       "id": "prod_bhringraj_05",
@@ -115,8 +119,8 @@
       "compareAtPrice": 1549,
       "costPerItem": 420,
       "gstRate": 12,
-      "stock": 39,
-      "updatedAt": "2026-11-14T11:45:43.009Z",
+      "stock": 44,
+      "updatedAt": "2026-11-21T10:54:35.785Z",
       "images": [
         {
           "id": "img_bhringraj_1",
@@ -125,7 +129,8 @@
           "isPrimary": true,
           "position": 0
         }
-      ]
+      ],
+      "reorderLevel": 15
     }
   ],
   "priceLogs": [
@@ -182,19 +187,186 @@
       "createdAt": "2026-11-14T09:45:43.009Z"
     }
   ],
+  "inventoryMovements": [
+    {
+      "id": "mov_4780d282",
+      "productId": "prod_bhringraj_05",
+      "sku": "KCB-HAR-005",
+      "productTitle": "Bhringraj & Black Sesame Root Hair Oil",
+      "change": 5,
+      "reason": "restock",
+      "reference": "BATCH-VERIFY-01",
+      "createdAt": "2026-11-21T10:54:35.785Z"
+    },
+    {
+      "id": "mov_seed_1",
+      "productId": "prod_kumkumadi_01",
+      "sku": "KCB-SER-001",
+      "productTitle": "Kashmiri Saffron Kumkumadi Radiance Elixir",
+      "change": 49,
+      "reason": "initial",
+      "reference": null,
+      "createdAt": "2026-11-20T02:54:35.785Z"
+    },
+    {
+      "id": "mov_seed_2",
+      "productId": "prod_kumkumadi_01",
+      "sku": "KCB-SER-001",
+      "productTitle": "Kashmiri Saffron Kumkumadi Radiance Elixir",
+      "change": -1,
+      "reason": "sale",
+      "reference": "ORD-KCB-1041",
+      "createdAt": "2026-11-20T02:54:35.785Z"
+    },
+    {
+      "id": "mov_seed_3",
+      "productId": "prod_bhringraj_05",
+      "sku": "KCB-HAR-005",
+      "productTitle": "Bhringraj & Black Sesame Root Hair Oil",
+      "change": 16,
+      "reason": "restock",
+      "reference": "BATCH-AYU-11",
+      "createdAt": "2026-11-20T16:54:35.785Z"
+    },
+    {
+      "id": "mov_seed_4",
+      "productId": "prod_bhringraj_05",
+      "sku": "KCB-HAR-005",
+      "productTitle": "Bhringraj & Black Sesame Root Hair Oil",
+      "change": -2,
+      "reason": "sale",
+      "reference": "ORD-KCB-1042",
+      "createdAt": "2026-11-20T16:54:35.785Z"
+    }
+  ],
+  "customers": [
+    {
+      "id": "cust_seed_1",
+      "name": "Ananya Verma",
+      "email": "ananya.verma@example.in",
+      "phone": "+919820144510",
+      "createdAt": "2026-11-20T02:54:35.785Z"
+    },
+    {
+      "id": "cust_seed_2",
+      "name": "Meera Nair",
+      "email": "meera.nair@example.in",
+      "phone": "+919845098211",
+      "createdAt": "2026-11-20T16:54:35.785Z"
+    }
+  ],
+  "orders": [
+    {
+      "id": "ord_seed_1",
+      "orderNumber": "ORD-KCB-1041",
+      "customerId": "cust_seed_1",
+      "customerName": "Ananya Verma",
+      "customerEmail": "ananya.verma@example.in",
+      "phone": "+919820144510",
+      "address": "42 Bandra West, Pali Hill",
+      "city": "Mumbai",
+      "state": "Maharashtra",
+      "postalCode": "400050",
+      "status": "shipped",
+      "paymentMethod": "RAZORPAY",
+      "razorpayOrderId": "order_KCB1041RZP",
+      "items": [
+        {
+          "productId": "prod_kumkumadi_01",
+          "title": "Kashmiri Saffron Kumkumadi Radiance Elixir",
+          "sku": "KCB-SER-001",
+          "price": 1899,
+          "unitPricePaise": 189900,
+          "quantity": 1,
+          "lineTotalPaise": 189900
+        },
+        {
+          "productId": "prod_rosewater_02",
+          "title": "Kannauj Damask Rosewater Toning Mist",
+          "sku": "KCB-MST-002",
+          "price": 899,
+          "unitPricePaise": 89900,
+          "quantity": 1,
+          "lineTotalPaise": 89900
+        }
+      ],
+      "payments": [
+        {
+          "id": "pay_seed_1",
+          "provider": "razorpay",
+          "providerPaymentId": "pay_KCB1041CAP",
+          "amountPaise": 279800,
+          "status": "captured",
+          "createdAt": "2026-11-20T02:54:35.785Z"
+        }
+      ],
+      "totalAmount": 2798,
+      "totalPaise": 279800,
+      "createdAt": "2026-11-20T02:54:35.785Z",
+      "updatedAt": "2026-11-21T10:54:39.261Z"
+    },
+    {
+      "id": "ord_seed_2",
+      "orderNumber": "ORD-KCB-1042",
+      "customerId": "cust_seed_2",
+      "customerName": "Meera Nair",
+      "customerEmail": "meera.nair@example.in",
+      "phone": "+919845098211",
+      "address": "18 Indiranagar 100 Feet Road",
+      "city": "Bengaluru",
+      "state": "Karnataka",
+      "postalCode": "560038",
+      "status": "shipped",
+      "paymentMethod": "COD",
+      "razorpayOrderId": null,
+      "items": [
+        {
+          "productId": "prod_bhringraj_05",
+          "title": "Bhringraj & Black Sesame Root Hair Oil",
+          "sku": "KCB-HAR-005",
+          "price": 1299,
+          "unitPricePaise": 129900,
+          "quantity": 2,
+          "lineTotalPaise": 259800
+        }
+      ],
+      "payments": [],
+      "totalAmount": 2598,
+      "totalPaise": 259800,
+      "createdAt": "2026-11-20T16:54:35.785Z",
+      "updatedAt": "2026-11-20T16:54:35.785Z"
+    }
+  ],
   "connection": {
     "storeName": "KCross India Beauty Store",
+    "tagline": "India Beauty Commerce",
     "domain": "https://kcrossindiabeautystore.com",
+    "backupBackendUrl": "",
     "currency": "INR",
     "apiKey": "kcb_live_84f9e2c1a7b34092d11e",
     "webhookUrl": "https://kcrossindiabeautystore.com/api/webhooks/catalog-sync",
     "webhookEnabled": true,
     "autoSyncStorefront": true,
-    "lastSyncAt": "2026-11-21T10:00:54.524Z",
-    "syncStatus": "connected",
-    "tagline": "India Beauty Commerce"
+    "lastSyncAt": "2026-11-21T10:54:39.261Z",
+    "syncStatus": "connected"
   },
   "webhookLogs": [
+    {
+      "id": "wh_5b18e6a5",
+      "event": "order.shipped",
+      "payloadSummary": "Order ORD-KCB-1041 moved from paid to shipped",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-11-21T10:54:39.261Z"
+    },
+    {
+      "id": "wh_a29f55f3",
+      "event": "inventory.adjusted",
+      "payloadSummary": "KCB-HAR-005 stock +5 (restock) → 44 left",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-11-21T10:54:35.786Z"
+    },
     {
       "id": "wh_9a87fa5b",
       "event": "catalog.price.updated",
@@ -219,6 +391,5 @@
       "statusCode": 200,
       "createdAt": "2026-11-14T11:45:43.009Z"
     }
-  ],
-  "orders": []
+  ]
 }

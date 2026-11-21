@@ -1,5 +1,12 @@
 export type ProductStatus = 'active' | 'draft' | 'archived';
 
+export type OrderStatus =
+  | 'pending_payment'
+  | 'paid'
+  | 'shipped'
+  | 'delivered'
+  | 'cancelled';
+
 export interface ProductImage {
   id: string;
   url: string;
@@ -21,6 +28,7 @@ export interface Product {
   costPerItem: number | null;
   gstRate: number;
   stock: number;
+  reorderLevel: number;
   images: ProductImage[];
   updatedAt: string;
 }
@@ -39,10 +47,70 @@ export interface PriceChangeLog {
   createdAt: string;
 }
 
+export interface InventoryMovement {
+  id: string;
+  productId: string;
+  sku: string;
+  productTitle: string;
+  change: number;
+  reason: string;
+  reference: string | null;
+  createdAt: string;
+}
+
+export interface CustomerRecord {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  createdAt: string;
+}
+
+export interface PaymentRecord {
+  id: string;
+  provider: string;
+  providerPaymentId: string;
+  amountPaise: number;
+  status: string;
+  createdAt: string;
+}
+
+export interface OrderRecord {
+  id: string;
+  orderNumber: string;
+  customerId: string | null;
+  customerName: string;
+  customerEmail: string | null;
+  phone: string;
+  address: string;
+  city?: string;
+  state?: string;
+  postalCode: string;
+  status: OrderStatus;
+  paymentMethod: 'COD' | 'UPI' | 'RAZORPAY';
+  razorpayOrderId: string | null;
+  refundRequired?: boolean;
+  items: Array<{
+    productId: string;
+    title: string;
+    sku: string;
+    price: number;
+    unitPricePaise: number;
+    quantity: number;
+    lineTotalPaise: number;
+  }>;
+  payments: PaymentRecord[];
+  totalAmount: number;
+  totalPaise: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface StoreConnection {
   storeName: string;
   tagline?: string;
   domain: string;
+  backupBackendUrl?: string;
   currency: 'INR';
   apiKey: string;
   webhookUrl: string;
@@ -61,29 +129,23 @@ export interface WebhookEvent {
   createdAt: string;
 }
 
-export interface OrderRecord {
+export interface AdminUserRecord {
   id: string;
-  orderNumber: string;
-  customerName: string;
-  phone: string;
-  address: string;
-  postalCode: string;
-  paymentMethod: 'COD' | 'UPI';
-  items: Array<{
-    productId: string;
-    title: string;
-    sku: string;
-    price: number;
-    quantity: number;
-  }>;
-  totalAmount: number;
+  email: string;
+  name: string;
+  role: 'admin' | 'staff';
+  passwordHash: string;
   createdAt: string;
 }
 
 export interface StoreBootstrapPayload {
   products: Product[];
   priceLogs: PriceChangeLog[];
+  inventoryMovements: InventoryMovement[];
+  customers: CustomerRecord[];
+  orders: OrderRecord[];
   connection: StoreConnection;
   webhookLogs: WebhookEvent[];
-  orders: OrderRecord[];
+  adminConfigured?: boolean;
+  razorpayConfigured?: boolean;
 }

@@ -1,15 +1,19 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Globe,
+  Boxes,
+  ClipboardList,
+  Database,
   Images,
   IndianRupee,
   Menu,
   Package,
   Plus,
   Store,
+  Users,
   X,
 } from 'lucide-react';
 import type {
+  OrderStatus,
   Product,
   StoreBootstrapPayload,
   StoreConnection,
@@ -20,6 +24,9 @@ import type {
   BulkPriceRounding,
 } from './utils/pricing';
 import { ProductsView } from './components/ProductsView';
+import { InventoryView } from './components/InventoryView';
+import { OrdersView } from './components/OrdersView';
+import { CustomersView } from './components/CustomersView';
 import { ProductEditorModal } from './components/ProductEditorModal';
 import { PriceControlView } from './components/PriceControlView';
 import { MediaLibraryView } from './components/MediaLibraryView';
@@ -27,7 +34,15 @@ import { StoreConnectionView } from './components/StoreConnectionView';
 import { StorefrontView } from './components/StorefrontView';
 import { ShopifyingLogo } from './components/ShopifyingLogo';
 
-type AdminTab = 'products' | 'pricing' | 'media' | 'connection' | 'storefront';
+type AdminTab =
+  | 'products'
+  | 'inventory'
+  | 'orders'
+  | 'customers'
+  | 'pricing'
+  | 'media'
+  | 'connection'
+  | 'storefront';
 
 const NAV_ITEMS: Array<{
   id: AdminTab;
@@ -35,9 +50,12 @@ const NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'products', label: 'Products', icon: Package },
+  { id: 'inventory', label: 'Inventory', icon: Boxes },
+  { id: 'orders', label: 'Orders', icon: ClipboardList },
+  { id: 'customers', label: 'Customers', icon: Users },
   { id: 'pricing', label: 'Price Control', icon: IndianRupee },
   { id: 'media', label: 'Media Library', icon: Images },
-  { id: 'connection', label: 'Store Connection', icon: Globe },
+  { id: 'connection', label: 'Backup & Connect', icon: Database },
   { id: 'storefront', label: 'Live Storefront', icon: Store },
 ];
 
@@ -188,6 +206,63 @@ export default function App() {
     return json.updatedCount as number;
   };
 
+  const handleAdjustStock = async (
+    productId: string,
+    change: number,
+    reason: string,
+    reference?: string
+  ) => {
+    const res = await fetch(`/api/inventory/${productId}/adjust`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ change, reason, reference }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json.error || 'Failed to adjust stock.');
+    }
+    setData(json.db);
+    setStorefrontRefresh((n) => n + 1);
+    showToast(
+      `Adjusted ${json.product.sku} stock (${change > 0 ? `+${change}` : change}).`
+    );
+  };
+
+  const handleUpdateReorderLevel = async (
+    productId: string,
+    reorderLevel: number
+  ) => {
+    const res = await fetch(`/api/inventory/${productId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reorderLevel }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json.error || 'Failed to update reorder level.');
+    }
+    setData(json.db);
+    showToast(`Updated reorder threshold for ${json.product.sku}.`);
+  };
+
+  const handleUpdateOrderStatus = async (
+    orderId: string,
+    status: OrderStatus
+  ) => {
+    const res = await fetch(`/api/orders/${orderId}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json.error || 'Failed to update order status.');
+    }
+    setData(json.db);
+    setStorefrontRefresh((n) => n + 1);
+    showToast(`Order ${json.order.orderNumber} updated to ${status}.`);
+  };
+
   const handleSaveConnection = async (patch: Partial<StoreConnection>) => {
     const res = await fetch('/api/connection', {
       method: 'PATCH',
@@ -202,22 +277,10 @@ export default function App() {
     setStorefrontRefresh((n) => n + 1);
   };
 
-  const handleRotateKey = async () => {
-    const res = await fetch('/api/connection/rotate-key', { method: 'POST' });
-    const json = await res.json();
-    if (res.ok) {
-      setData(json.db);
-      showToast('Rotated Storefront API Key.');
-    }
-  };
-
-  const handleTestWebhook = async () => {
-    const res = await fetch('/api/connection/test-webhook', { method: 'POST' });
-    const json = await res.json();
-    if (res.ok) {
-      setData(json.db);
-      showToast(`Sync ping logged: ${json.event.status}`);
-    }
+  const handleRestoreDb = (restoredDb: StoreBootstrapPayload) => {
+    setData(restoredDb);
+    setStorefrontRefresh((n) => n + 1);
+    showToast('Backup snapshot restored successfully.');
   };
 
   const currentNavLabel =
@@ -241,7 +304,10 @@ export default function App() {
           </div>
         </div>
 
-        <nav aria-label="Admin workspace navigation" className="flex-1 p-3 space-y-1">
+        <nav
+          aria-label="Admin workspace navigation"
+          className="flex-1 p-3 space-y-1 overflow-y-auto"
+        >
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -313,7 +379,7 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav className="flex-1 p-3 space-y-1">
+            <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
@@ -437,6 +503,29 @@ export default function App() {
                 />
               )}
 
+              {activeTab === 'inventory' && (
+                <InventoryView
+                  products={data.products}
+                  movements={data.inventoryMovements}
+                  onAdjustStock={handleAdjustStock}
+                  onUpdateReorderLevel={handleUpdateReorderLevel}
+                />
+              )}
+
+              {activeTab === 'orders' && (
+                <OrdersView
+                  orders={data.orders}
+                  onUpdateOrderStatus={handleUpdateOrderStatus}
+                />
+              )}
+
+              {activeTab === 'customers' && (
+                <CustomersView
+                  customers={data.customers}
+                  orders={data.orders}
+                />
+              )}
+
               {activeTab === 'pricing' && (
                 <PriceControlView
                   products={data.products}
@@ -451,10 +540,9 @@ export default function App() {
               {activeTab === 'connection' && (
                 <StoreConnectionView
                   connection={data.connection}
-                  webhookLogs={data.webhookLogs}
+                  razorpayConfigured={data.razorpayConfigured}
                   onSaveConnection={handleSaveConnection}
-                  onRotateKey={handleRotateKey}
-                  onTestWebhook={handleTestWebhook}
+                  onRestoreDb={handleRestoreDb}
                 />
               )}
 

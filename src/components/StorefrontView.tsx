@@ -44,7 +44,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [postalCode, setPostalCode] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'COD' | 'UPI'>('COD');
+  const [paymentMethod, setPaymentMethod] = useState<'COD' | 'UPI' | 'RAZORPAY'>('COD');
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
@@ -579,12 +579,13 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                         aria-label="Payment method"
                         value={paymentMethod}
                         onChange={(e) =>
-                          setPaymentMethod(e.target.value as 'COD' | 'UPI')
+                          setPaymentMethod(e.target.value as 'COD' | 'UPI' | 'RAZORPAY')
                         }
                         className="w-full h-9 px-3 text-xs font-medium border border-stone-200 rounded-lg bg-white"
                       >
                         <option value="COD">Cash on Delivery (COD)</option>
                         <option value="UPI">UPI Instant Pay</option>
+                        <option value="RAZORPAY">Razorpay Online</option>
                       </select>
                     </div>
                     <div className="pt-2 flex items-center justify-between text-sm font-semibold">
