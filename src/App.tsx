@@ -2,13 +2,12 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Boxes,
   ClipboardList,
-  Database,
+  Globe,
   Images,
   IndianRupee,
   Menu,
   Package,
   Plus,
-  Store,
   Users,
   X,
 } from 'lucide-react';
@@ -31,7 +30,6 @@ import { ProductEditorModal } from './components/ProductEditorModal';
 import { PriceControlView } from './components/PriceControlView';
 import { MediaLibraryView } from './components/MediaLibraryView';
 import { StoreConnectionView } from './components/StoreConnectionView';
-import { StorefrontView } from './components/StorefrontView';
 import { ShopifyingLogo } from './components/ShopifyingLogo';
 
 type AdminTab =
@@ -41,8 +39,7 @@ type AdminTab =
   | 'customers'
   | 'pricing'
   | 'media'
-  | 'connection'
-  | 'storefront';
+  | 'connection';
 
 const NAV_ITEMS: Array<{
   id: AdminTab;
@@ -55,8 +52,7 @@ const NAV_ITEMS: Array<{
   { id: 'customers', label: 'Customers', icon: Users },
   { id: 'pricing', label: 'Price Control', icon: IndianRupee },
   { id: 'media', label: 'Media Library', icon: Images },
-  { id: 'connection', label: 'Backup & Connect', icon: Database },
-  { id: 'storefront', label: 'Live Storefront', icon: Store },
+  { id: 'connection', label: 'Connected Website', icon: Globe },
 ];
 
 export default function App() {
@@ -275,12 +271,6 @@ export default function App() {
     }
     setData(json.db);
     setStorefrontRefresh((n) => n + 1);
-  };
-
-  const handleRestoreDb = (restoredDb: StoreBootstrapPayload) => {
-    setData(restoredDb);
-    setStorefrontRefresh((n) => n + 1);
-    showToast('Backup snapshot restored successfully.');
   };
 
   const currentNavLabel =
@@ -540,15 +530,8 @@ export default function App() {
               {activeTab === 'connection' && (
                 <StoreConnectionView
                   connection={data.connection}
-                  razorpayConfigured={data.razorpayConfigured}
-                  onSaveConnection={handleSaveConnection}
-                  onRestoreDb={handleRestoreDb}
-                />
-              )}
-
-              {activeTab === 'storefront' && (
-                <StorefrontView
                   refreshTrigger={storefrontRefresh}
+                  onSaveConnection={handleSaveConnection}
                   onOrderCreated={loadBootstrap}
                 />
               )}

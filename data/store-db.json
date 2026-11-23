@@ -347,7 +347,7 @@
     "webhookUrl": "https://kcrossindiabeautystore.com/api/webhooks/catalog-sync",
     "webhookEnabled": true,
     "autoSyncStorefront": true,
-    "lastSyncAt": "2026-11-21T10:54:39.261Z",
+    "lastSyncAt": "2026-11-23T05:55:47.925Z",
     "syncStatus": "connected"
   },
   "webhookLogs": [
