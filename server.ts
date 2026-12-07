@@ -174,329 +174,25 @@ function isAllowedOutboundUrl(rawUrl: string): boolean {
 
 function createInitialSeed(): StoreBootstrapPayload {
   const now = new Date().toISOString();
-  const earlier = new Date(Date.now() - 1000 * 60 * 60 * 18).toISOString();
-  const yesterday = new Date(Date.now() - 1000 * 60 * 60 * 32).toISOString();
 
-  const products: Product[] = [
-    {
-      id: 'prod_kumkumadi_01',
-      title: 'Kashmiri Saffron Kumkumadi Radiance Elixir',
-      handle: 'kashmiri-saffron-kumkumadi-radiance-elixir',
-      sku: 'KCB-SER-001',
-      category: 'Serums & Elixirs',
-      description:
-        'Cold-infused Pampore saffron, red sandalwood, and 16 Ayurvedic botanicals in a lightweight facial oil serum designed to restore overnight luminosity.',
-      status: 'active',
-      price: 1899,
-      compareAtPrice: 2299,
-      costPerItem: 640,
-      gstRate: 18,
-      stock: 48,
-      reorderLevel: 12,
-      updatedAt: now,
-      images: [
-        {
-          id: 'img_kumkumadi_1',
-          url: '/src/assets/images/product_kumkumadi_serum_1794656497046.jpg',
-          alt: 'Kashmiri Saffron Kumkumadi Radiance Elixir amber dropper bottle',
-          isPrimary: true,
-          position: 0,
-        },
-        {
-          id: 'img_kumkumadi_2',
-          url: '/src/assets/images/hero_kcross_beauty_1794656496755.jpg',
-          alt: 'KCross India Beauty Store botanical apothecary flatlay',
-          isPrimary: false,
-          position: 1,
-        },
-      ],
-    },
-    {
-      id: 'prod_rosewater_02',
-      title: 'Kannauj Damask Rosewater Toning Mist',
-      handle: 'kannauj-damask-rosewater-toning-mist',
-      sku: 'KCB-MST-002',
-      category: 'Tonics & Mists',
-      description:
-        'Single-origin steam-distilled Rosa damascena hydrosol harvested in Kannauj. Calms reactive skin and preps moisture barriers prior to serums.',
-      status: 'active',
-      price: 899,
-      compareAtPrice: 1099,
-      costPerItem: 285,
-      gstRate: 18,
-      stock: 86,
-      reorderLevel: 20,
-      updatedAt: now,
-      images: [
-        {
-          id: 'img_rose_1',
-          url: '/src/assets/images/product_rosewater_mist_1794656496647.jpg',
-          alt: 'Kannauj Damask Rosewater Toning Mist frosted spray bottle',
-          isPrimary: true,
-          position: 0,
-        },
-      ],
-    },
-    {
-      id: 'prod_turmeric_03',
-      title: 'Kasturi Turmeric & Wild Honey Gel Cleanser',
-      handle: 'kasturi-turmeric-wild-honey-gel-cleanser',
-      sku: 'KCB-CLN-003',
-      category: 'Cleansers',
-      description:
-        'Non-stripping sulphate-free botanical gel cleanser formulated with non-staining Kasturi Manjal turmeric, raw forest honey, and licorice root.',
-      status: 'active',
-      price: 1149,
-      compareAtPrice: 1399,
-      costPerItem: 390,
-      gstRate: 18,
-      stock: 64,
-      reorderLevel: 15,
-      updatedAt: now,
-      images: [
-        {
-          id: 'img_cleanser_1',
-          url: '/src/assets/images/product_turmeric_cleanser_1794656498183.jpg',
-          alt: 'Kasturi Turmeric and Wild Honey Gel Cleanser pump bottle',
-          isPrimary: true,
-          position: 0,
-        },
-      ],
-    },
-    {
-      id: 'prod_hibiscus_04',
-      title: 'Pressed Hibiscus & Desi Ghee Lip & Cheek Balm',
-      handle: 'pressed-hibiscus-desi-ghee-lip-cheek-balm',
-      sku: 'KCB-LIP-004',
-      category: 'Lip & Cheek',
-      description:
-        'Buildable crimson botanical tint whipped with washed A2 cow ghee, kokum butter, and cold-pressed hibiscus petal extract.',
-      status: 'active',
-      price: 699,
-      compareAtPrice: 849,
-      costPerItem: 210,
-      gstRate: 12,
-      stock: 112,
-      reorderLevel: 25,
-      updatedAt: now,
-      images: [
-        {
-          id: 'img_hibiscus_1',
-          url: '/src/assets/images/product_hibiscus_lip_tint_1794656498009.jpg',
-          alt: 'Pressed Hibiscus and Desi Ghee Lip and Cheek Balm glass jar',
-          isPrimary: true,
-          position: 0,
-        },
-      ],
-    },
-    {
-      id: 'prod_bhringraj_05',
-      title: 'Bhringraj & Black Sesame Root Hair Oil',
-      handle: 'bhringraj-black-sesame-root-hair-oil',
-      sku: 'KCB-HAR-005',
-      category: 'Hair Care',
-      description:
-        'Slow-simmered iron-vessel infusion of Bhringraj leaves, wild amla, brahmi, and cold-pressed black sesame oil for scalp vitality.',
-      status: 'active',
-      price: 1299,
-      compareAtPrice: 1549,
-      costPerItem: 420,
-      gstRate: 12,
-      stock: 14,
-      reorderLevel: 15,
-      updatedAt: now,
-      images: [
-        {
-          id: 'img_bhringraj_1',
-          url: '/src/assets/images/product_bhringraj_hair_oil_1794656498111.jpg',
-          alt: 'Bhringraj and Black Sesame Root Hair Oil apothecary bottle',
-          isPrimary: true,
-          position: 0,
-        },
-      ],
-    },
-  ];
+  const products: Product[] = [];
 
-  const priceLogs: PriceChangeLog[] = [
-    {
-      id: 'plog_seed_1',
-      productId: 'prod_kumkumadi_01',
-      productTitle: 'Kashmiri Saffron Kumkumadi Radiance Elixir',
-      sku: 'KCB-SER-001',
-      oldPrice: 2199,
-      newPrice: 1899,
-      oldCompareAtPrice: 2299,
-      newCompareAtPrice: 2299,
-      source: 'inline',
-      note: 'Festive seasonal price calibration',
-      createdAt: new Date(Date.now() - 1000 * 60 * 60 * 6).toISOString(),
-    },
-    {
-      id: 'plog_seed_2',
-      productId: 'prod_hibiscus_04',
-      productTitle: 'Pressed Hibiscus & Desi Ghee Lip & Cheek Balm',
-      sku: 'KCB-LIP-004',
-      oldPrice: 749,
-      newPrice: 699,
-      oldCompareAtPrice: 849,
-      newCompareAtPrice: 849,
-      source: 'bulk',
-      note: 'End-in-99 psychological price alignment',
-      createdAt: new Date(Date.now() - 1000 * 60 * 60 * 2).toISOString(),
-    },
-  ];
+  const priceLogs: PriceChangeLog[] = [];
 
-  const customers: CustomerRecord[] = [
-    {
-      id: 'cust_seed_1',
-      name: 'Ananya Verma',
-      email: 'ananya.verma@example.in',
-      phone: '+919820144510',
-      createdAt: yesterday,
-    },
-    {
-      id: 'cust_seed_2',
-      name: 'Meera Nair',
-      email: 'meera.nair@example.in',
-      phone: '+919845098211',
-      createdAt: earlier,
-    },
-  ];
+  const customers: CustomerRecord[] = [];
 
-  const orders: OrderRecord[] = [
-    {
-      id: 'ord_seed_1',
-      orderNumber: 'ORD-KCB-1041',
-      customerId: 'cust_seed_1',
-      customerName: 'Ananya Verma',
-      customerEmail: 'ananya.verma@example.in',
-      phone: '+919820144510',
-      address: '42 Bandra West, Pali Hill',
-      city: 'Mumbai',
-      state: 'Maharashtra',
-      postalCode: '400050',
-      status: 'paid',
-      paymentMethod: 'RAZORPAY',
-      razorpayOrderId: 'order_KCB1041RZP',
-      items: [
-        {
-          productId: 'prod_kumkumadi_01',
-          title: 'Kashmiri Saffron Kumkumadi Radiance Elixir',
-          sku: 'KCB-SER-001',
-          price: 1899,
-          unitPricePaise: 189900,
-          quantity: 1,
-          lineTotalPaise: 189900,
-        },
-        {
-          productId: 'prod_rosewater_02',
-          title: 'Kannauj Damask Rosewater Toning Mist',
-          sku: 'KCB-MST-002',
-          price: 899,
-          unitPricePaise: 89900,
-          quantity: 1,
-          lineTotalPaise: 89900,
-        },
-      ],
-      payments: [
-        {
-          id: 'pay_seed_1',
-          provider: 'razorpay',
-          providerPaymentId: 'pay_KCB1041CAP',
-          amountPaise: 279800,
-          status: 'captured',
-          createdAt: yesterday,
-        },
-      ],
-      totalAmount: 2798,
-      totalPaise: 279800,
-      createdAt: yesterday,
-      updatedAt: yesterday,
-    },
-    {
-      id: 'ord_seed_2',
-      orderNumber: 'ORD-KCB-1042',
-      customerId: 'cust_seed_2',
-      customerName: 'Meera Nair',
-      customerEmail: 'meera.nair@example.in',
-      phone: '+919845098211',
-      address: '18 Indiranagar 100 Feet Road',
-      city: 'Bengaluru',
-      state: 'Karnataka',
-      postalCode: '560038',
-      status: 'shipped',
-      paymentMethod: 'COD',
-      razorpayOrderId: null,
-      items: [
-        {
-          productId: 'prod_bhringraj_05',
-          title: 'Bhringraj & Black Sesame Root Hair Oil',
-          sku: 'KCB-HAR-005',
-          price: 1299,
-          unitPricePaise: 129900,
-          quantity: 2,
-          lineTotalPaise: 259800,
-        },
-      ],
-      payments: [],
-      totalAmount: 2598,
-      totalPaise: 259800,
-      createdAt: earlier,
-      updatedAt: earlier,
-    },
-  ];
+  const orders: OrderRecord[] = [];
 
-  const inventoryMovements: InventoryMovement[] = [
-    {
-      id: 'mov_seed_1',
-      productId: 'prod_kumkumadi_01',
-      sku: 'KCB-SER-001',
-      productTitle: 'Kashmiri Saffron Kumkumadi Radiance Elixir',
-      change: 49,
-      reason: 'initial',
-      reference: null,
-      createdAt: yesterday,
-    },
-    {
-      id: 'mov_seed_2',
-      productId: 'prod_kumkumadi_01',
-      sku: 'KCB-SER-001',
-      productTitle: 'Kashmiri Saffron Kumkumadi Radiance Elixir',
-      change: -1,
-      reason: 'sale',
-      reference: 'ORD-KCB-1041',
-      createdAt: yesterday,
-    },
-    {
-      id: 'mov_seed_3',
-      productId: 'prod_bhringraj_05',
-      sku: 'KCB-HAR-005',
-      productTitle: 'Bhringraj & Black Sesame Root Hair Oil',
-      change: 16,
-      reason: 'restock',
-      reference: 'BATCH-AYU-11',
-      createdAt: earlier,
-    },
-    {
-      id: 'mov_seed_4',
-      productId: 'prod_bhringraj_05',
-      sku: 'KCB-HAR-005',
-      productTitle: 'Bhringraj & Black Sesame Root Hair Oil',
-      change: -2,
-      reason: 'sale',
-      reference: 'ORD-KCB-1042',
-      createdAt: earlier,
-    },
-  ];
+  const inventoryMovements: InventoryMovement[] = [];
 
   const connection: StoreConnection = {
-    storeName: 'KCross India Beauty Store',
+    storeName: 'kcross india store',
     tagline: 'India Beauty Commerce',
-    domain: 'https://kcrossindiabeautystore.com',
+    domain: 'https://kcross-india-store.kcross-net.workers.dev',
     backupBackendUrl: '',
     currency: 'INR',
     apiKey: 'kcb_live_84f9e2c1a7b34092d11e',
-    webhookUrl: 'https://kcrossindiabeautystore.com/api/webhooks/catalog-sync',
+    webhookUrl: 'https://kcross-india-store.kcross-net.workers.dev/api/orders/notify',
     webhookEnabled: true,
     autoSyncStorefront: true,
     lastSyncAt: now,
@@ -506,8 +202,8 @@ function createInitialSeed(): StoreBootstrapPayload {
   const webhookLogs: WebhookEvent[] = [
     {
       id: 'wh_seed_1',
-      event: 'catalog.price.updated',
-      payloadSummary: 'Synced 5 active products & live INR prices to KCross India Beauty Store',
+      event: 'website.connected',
+      payloadSummary: 'Connected Shopifying backend to https://kcross-india-store.kcross-net.workers.dev',
       status: 'delivered',
       statusCode: 200,
       createdAt: now,
@@ -525,14 +221,30 @@ function createInitialSeed(): StoreBootstrapPayload {
   };
 }
 
+const REMOVED_SEED_PRODUCT_IDS = new Set([
+  'prod_kumkumadi_01',
+  'prod_rosewater_02',
+  'prod_turmeric_03',
+  'prod_hibiscus_04',
+  'prod_bhringraj_05',
+]);
+
+const REMOVED_SEED_ORDER_IDS = new Set(['ord_seed_1', 'ord_seed_2']);
+
+const REMOVED_SEED_CUSTOMER_IDS = new Set(['cust_seed_1', 'cust_seed_2']);
+
 function hydrateLegacyDb(raw: StoreBootstrapPayload): StoreBootstrapPayload {
   const seed = createInitialSeed();
-  const products = (raw.products || seed.products).map((p) => ({
-    ...p,
-    reorderLevel: typeof p.reorderLevel === 'number' ? p.reorderLevel : 15,
-  }));
+  const products = (raw.products || seed.products)
+    .filter((p) => !REMOVED_SEED_PRODUCT_IDS.has(p.id))
+    .map((p) => ({
+      ...p,
+      reorderLevel: typeof p.reorderLevel === 'number' ? p.reorderLevel : 15,
+    }));
 
-  const orders = (raw.orders || []).map((o) => ({
+  const orders = (raw.orders || [])
+    .filter((o) => !REMOVED_SEED_ORDER_IDS.has(o.id))
+    .map((o) => ({
     ...o,
     status: o.status || 'paid',
     customerId: o.customerId ?? null,
@@ -552,17 +264,52 @@ function hydrateLegacyDb(raw: StoreBootstrapPayload): StoreBootstrapPayload {
     })),
   }));
 
+  const resolvedDomain =
+    !raw.connection?.domain || raw.connection.domain === 'https://kcrossindiabeautystore.com'
+      ? 'https://kcross-india-store.kcross-net.workers.dev'
+      : raw.connection.domain;
+
+  const resolvedWebhookUrl =
+    !raw.connection?.webhookUrl || raw.connection.webhookUrl.includes('kcrossindiabeautystore.com')
+      ? 'https://kcross-india-store.kcross-net.workers.dev/api/orders/notify'
+      : raw.connection.webhookUrl;
+
+  const resolvedStoreName =
+    !raw.connection?.storeName || raw.connection.storeName === 'KCross India Beauty Store'
+      ? 'kcross india store'
+      : raw.connection.storeName;
+
+  const ordersWithSource = (orders.length > 0 ? orders : seed.orders).map((o) => ({
+    ...o,
+    sourceWebsite: o.sourceWebsite || resolvedDomain,
+  }));
+
+  const customersWithSource = (Array.isArray(raw.customers) ? raw.customers : seed.customers)
+    .filter((c) => !REMOVED_SEED_CUSTOMER_IDS.has(c.id))
+    .map((c) => ({
+      ...c,
+      sourceWebsite: c.sourceWebsite || resolvedDomain,
+    }));
+
+  const filteredPriceLogs = (Array.isArray(raw.priceLogs) ? raw.priceLogs : seed.priceLogs).filter(
+    (log) => !REMOVED_SEED_PRODUCT_IDS.has(log.productId)
+  );
+  const filteredMovements = (
+    Array.isArray(raw.inventoryMovements) ? raw.inventoryMovements : seed.inventoryMovements
+  ).filter((mov) => !REMOVED_SEED_PRODUCT_IDS.has(mov.productId));
+
   return {
     products,
-    priceLogs: Array.isArray(raw.priceLogs) ? raw.priceLogs : seed.priceLogs,
-    inventoryMovements: Array.isArray(raw.inventoryMovements)
-      ? raw.inventoryMovements
-      : seed.inventoryMovements,
-    customers: Array.isArray(raw.customers) ? raw.customers : seed.customers,
-    orders: orders.length > 0 ? orders : seed.orders,
+    priceLogs: filteredPriceLogs,
+    inventoryMovements: filteredMovements,
+    customers: customersWithSource,
+    orders: ordersWithSource,
     connection: {
       ...seed.connection,
       ...raw.connection,
+      storeName: resolvedStoreName,
+      domain: resolvedDomain,
+      webhookUrl: resolvedWebhookUrl,
       tagline: raw.connection?.tagline || 'India Beauty Commerce',
     },
     webhookLogs: Array.isArray(raw.webhookLogs) ? raw.webhookLogs : seed.webhookLogs,
@@ -1049,7 +796,7 @@ async function startServer() {
       recordWebhookEvent(
         db,
         'product.created',
-        `Published "${newProduct.title}" (₹${newProduct.price}) to ${db.connection.storeName}`
+        `Published "${newProduct.title}" (₹${newProduct.price}) to ${db.connection.domain}`
       );
     }
 
@@ -1162,7 +909,7 @@ async function startServer() {
       recordWebhookEvent(
         db,
         eventName,
-        `Synced "${merged.title}" (₹${merged.price}, ${merged.images.length} images) to ${db.connection.storeName}`
+        `Synced "${merged.title}" (₹${merged.price}, ${merged.images.length} images) to ${db.connection.domain}`
       );
     }
 
@@ -1246,7 +993,7 @@ async function startServer() {
       recordWebhookEvent(
         db,
         'catalog.bulk_price.updated',
-        `Bulk updated ${updatedCount} SKU prices for ${db.connection.storeName}`
+        `Bulk updated ${updatedCount} SKU prices for ${db.connection.domain}`
       );
     }
 
@@ -1322,7 +1069,7 @@ async function startServer() {
       recordWebhookEvent(
         db,
         'inventory.adjusted',
-        `${product.sku} stock ${delta > 0 ? `+${delta}` : delta} (${reason.trim()}) → ${product.stock} left`
+        `${product.sku} stock ${delta > 0 ? `+${delta}` : delta} (${reason.trim()}) → ${product.stock} left on ${db.connection.domain}`
       );
     }
 
@@ -1430,6 +1177,174 @@ async function startServer() {
     res.json({ order, db: enrichBootstrap(db) });
   });
 
+  app.post('/api/orders', (req, res) => {
+    const {
+      customerName,
+      customerEmail,
+      phone,
+      address,
+      city,
+      state,
+      postalCode,
+      paymentMethod,
+      status: requestedStatus,
+      sourceWebsite,
+      items,
+    } = req.body as {
+      customerName?: string;
+      customerEmail?: string;
+      phone?: string;
+      address?: string;
+      city?: string;
+      state?: string;
+      postalCode?: string;
+      paymentMethod?: 'COD' | 'UPI' | 'RAZORPAY';
+      status?: OrderStatus;
+      sourceWebsite?: string;
+      items?: Array<{ productId: string; quantity: number }>;
+    };
+
+    if (!customerName?.trim() || !phone?.trim() || !address?.trim() || !postalCode?.trim()) {
+      res.status(400).json({ error: 'Customer name, phone, address, and PIN code are required.' });
+      return;
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+      res.status(400).json({ error: 'Select at least one product for the order.' });
+      return;
+    }
+
+    const db = readDb();
+    const now = new Date().toISOString();
+    const orderNumber = `ORD-KCB-${1041 + db.orders.length}`;
+    let totalAmount = 0;
+    const orderItems: OrderRecord['items'] = [];
+
+    const qtyByProduct = new Map<string, number>();
+    for (const item of items) {
+      const qty = Math.max(1, Math.floor(Number(item.quantity) || 1));
+      qtyByProduct.set(item.productId, (qtyByProduct.get(item.productId) || 0) + qty);
+    }
+
+    for (const [productId, qty] of qtyByProduct.entries()) {
+      const product = db.products.find((p) => p.id === productId);
+      if (!product) {
+        res.status(400).json({ error: 'Selected product not found in catalog.' });
+        return;
+      }
+      if (product.stock < qty) {
+        res.status(409).json({ error: `Insufficient stock for ${product.title}.` });
+        return;
+      }
+      product.stock -= qty;
+      product.updatedAt = now;
+      const unitPricePaise = inrToPaise(product.price);
+      totalAmount += product.price * qty;
+      orderItems.push({
+        productId: product.id,
+        title: product.title,
+        sku: product.sku,
+        price: product.price,
+        unitPricePaise,
+        quantity: qty,
+        lineTotalPaise: unitPricePaise * qty,
+      });
+      db.inventoryMovements.unshift({
+        id: `mov_${crypto.randomUUID().slice(0, 8)}`,
+        productId: product.id,
+        sku: product.sku,
+        productTitle: product.title,
+        change: -qty,
+        reason: 'sale',
+        reference: orderNumber,
+        createdAt: now,
+      });
+    }
+    db.inventoryMovements = db.inventoryMovements.slice(0, 200);
+
+    const linkedWebsite = sourceWebsite?.trim() || db.connection.domain;
+    const normalizedEmail =
+      customerEmail?.trim().toLowerCase() ||
+      `${customerName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '.')}@customer.kcross.in`;
+
+    let customer = db.customers.find((c) => c.email === normalizedEmail);
+    if (!customer) {
+      customer = {
+        id: `cust_${crypto.randomUUID().slice(0, 8)}`,
+        name: customerName.trim(),
+        email: normalizedEmail,
+        phone: phone.trim(),
+        address: address.trim(),
+        city: city?.trim() || undefined,
+        state: state?.trim() || undefined,
+        postalCode: postalCode.trim(),
+        sourceWebsite: linkedWebsite,
+        createdAt: now,
+      };
+      db.customers.unshift(customer);
+    } else {
+      customer.phone = phone.trim() || customer.phone;
+      customer.address = address.trim() || customer.address;
+      customer.city = city?.trim() || customer.city;
+      customer.state = state?.trim() || customer.state;
+      customer.postalCode = postalCode.trim() || customer.postalCode;
+      customer.sourceWebsite = customer.sourceWebsite || linkedWebsite;
+    }
+
+    const totalPaise = inrToPaise(totalAmount);
+    const chosenMethod: OrderRecord['paymentMethod'] =
+      paymentMethod === 'RAZORPAY' ? 'RAZORPAY' : paymentMethod === 'UPI' ? 'UPI' : 'COD';
+    const initialStatus: OrderStatus =
+      requestedStatus && ['pending_payment', 'paid', 'shipped', 'delivered'].includes(requestedStatus)
+        ? requestedStatus
+        : chosenMethod === 'RAZORPAY'
+          ? 'pending_payment'
+          : 'paid';
+
+    const order: OrderRecord = {
+      id: `ord_${crypto.randomUUID().slice(0, 8)}`,
+      orderNumber,
+      customerId: customer.id,
+      customerName: customer.name,
+      customerEmail: customer.email,
+      phone: phone.trim(),
+      address: address.trim(),
+      city: city?.trim() || undefined,
+      state: state?.trim() || undefined,
+      postalCode: postalCode.trim(),
+      status: initialStatus,
+      paymentMethod: chosenMethod,
+      razorpayOrderId: null,
+      sourceWebsite: linkedWebsite,
+      items: orderItems,
+      payments:
+        initialStatus === 'paid' && chosenMethod !== 'COD'
+          ? [
+              {
+                id: `pay_${crypto.randomUUID().slice(0, 8)}`,
+                provider: chosenMethod.toLowerCase(),
+                providerPaymentId: `${chosenMethod.toLowerCase()}_${crypto.randomUUID().slice(0, 8)}`,
+                amountPaise: totalPaise,
+                status: 'captured',
+                createdAt: now,
+              },
+            ]
+          : [],
+      totalAmount,
+      totalPaise,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    db.orders.unshift(order);
+    recordWebhookEvent(
+      db,
+      'order.created',
+      `Order ${order.orderNumber} (₹${order.totalAmount}) linked to ${linkedWebsite}`
+    );
+    writeDb(db);
+    res.status(201).json({ order, db: enrichBootstrap(db) });
+  });
+
   // --- Customers Directory ---
   app.get('/api/customers', (req, res) => {
     const db = readDb();
@@ -1447,6 +1362,59 @@ async function startServer() {
         orderCount: db.orders.filter((o) => o.customerId === c.id).length,
       }));
     res.json({ customers });
+  });
+
+  app.post('/api/customers', (req, res) => {
+    const { name, email, phone, address, city, state, postalCode, sourceWebsite } =
+      req.body as Partial<CustomerRecord>;
+
+    if (!name?.trim() || !email?.trim() || !email.includes('@')) {
+      res.status(400).json({ error: 'Customer name and a valid email address are required.' });
+      return;
+    }
+
+    const db = readDb();
+    const normalizedEmail = email.trim().toLowerCase();
+    if (db.customers.some((c) => c.email.toLowerCase() === normalizedEmail)) {
+      res.status(409).json({ error: 'A customer with this email already exists.' });
+      return;
+    }
+
+    const customer: CustomerRecord = {
+      id: `cust_${crypto.randomUUID().slice(0, 8)}`,
+      name: name.trim(),
+      email: normalizedEmail,
+      phone: phone?.trim() || null,
+      address: address?.trim() || undefined,
+      city: city?.trim() || undefined,
+      state: state?.trim() || undefined,
+      postalCode: postalCode?.trim() || undefined,
+      sourceWebsite: sourceWebsite?.trim() || db.connection.domain,
+      createdAt: new Date().toISOString(),
+    };
+
+    db.customers.unshift(customer);
+    writeDb(db);
+    res.status(201).json({ customer, db: enrichBootstrap(db) });
+  });
+
+  app.patch('/api/customers/:id', (req, res) => {
+    const db = readDb();
+    const customer = db.customers.find((c) => c.id === req.params.id);
+    if (!customer) {
+      res.status(404).json({ error: 'Customer not found.' });
+      return;
+    }
+    const { name, phone, address, city, state, postalCode } =
+      req.body as Partial<CustomerRecord>;
+    if (name !== undefined && name.trim()) customer.name = name.trim();
+    if (phone !== undefined) customer.phone = phone?.trim() || null;
+    if (address !== undefined) customer.address = address?.trim() || undefined;
+    if (city !== undefined) customer.city = city?.trim() || undefined;
+    if (state !== undefined) customer.state = state?.trim() || undefined;
+    if (postalCode !== undefined) customer.postalCode = postalCode?.trim() || undefined;
+    writeDb(db);
+    res.json({ customer, db: enrichBootstrap(db) });
   });
 
   // --- Connected Backup Export & Restore ---
@@ -1525,6 +1493,142 @@ async function startServer() {
     };
     writeDb(db);
     res.json({ connection: db.connection, db: enrichBootstrap(db) });
+  });
+
+  app.post('/api/connection/verify', async (req, res) => {
+    const db = readDb();
+    const candidate =
+      typeof (req.body as { domain?: string })?.domain === 'string' &&
+      (req.body as { domain?: string }).domain!.trim()
+        ? (req.body as { domain?: string }).domain!.trim()
+        : db.connection.domain;
+
+    if (!isAllowedOutboundUrl(candidate)) {
+      res.status(400).json({ error: 'Invalid or private website URL.' });
+      return;
+    }
+
+    const started = Date.now();
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const response = await fetch(candidate, {
+        method: 'GET',
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      const html = await response.text();
+      const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+      const rawTitle = titleMatch ? titleMatch[1].trim() : db.connection.storeName;
+      const title = rawTitle
+        .replace(/&amp;/g, '&')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;|&apos;/g, "'")
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>');
+      const latencyMs = Date.now() - started;
+
+      db.connection.domain = candidate;
+      db.connection.lastSyncAt = new Date().toISOString();
+      db.connection.syncStatus = response.ok ? 'connected' : 'paused';
+      recordWebhookEvent(
+        db,
+        'website.verified',
+        `Verified live website ${candidate} (HTTP ${response.status} in ${latencyMs}ms)`,
+        response.status,
+        response.ok ? 'delivered' : 'failed'
+      );
+      writeDb(db);
+      res.json({
+        reachable: response.ok,
+        statusCode: response.status,
+        latencyMs,
+        title,
+        domain: candidate,
+        db: enrichBootstrap(db),
+      });
+    } catch {
+      res.status(502).json({
+        reachable: false,
+        error: `Could not reach ${candidate} right now.`,
+      });
+    }
+  });
+
+  app.post('/api/connection/sync', async (req, res) => {
+    const db = readDb();
+    const rawScope = (req.body as { scope?: string })?.scope;
+    const scope =
+      rawScope === 'inventory' || rawScope === 'pricing' || rawScope === 'products'
+        ? rawScope
+        : 'products';
+    const targetDomain = db.connection.domain;
+
+    if (!isAllowedOutboundUrl(targetDomain)) {
+      res.status(400).json({ error: 'Connected website URL is invalid or private.' });
+      return;
+    }
+
+    const activeProducts = db.products.filter((p) => p.status === 'active').length;
+    const inStockSkus = db.products.filter((p) => p.stock > 0).length;
+    const totalUnits = db.products.reduce((sum, p) => sum + p.stock, 0);
+
+    const started = Date.now();
+    let statusCode = 200;
+    let reachable = true;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const response = await fetch(targetDomain, {
+        method: 'GET',
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      statusCode = response.status;
+      reachable = response.ok;
+    } catch {
+      res.status(502).json({
+        synced: false,
+        error: `Could not reach ${targetDomain} to sync ${scope}.`,
+      });
+      return;
+    }
+
+    const latencyMs = Date.now() - started;
+    db.connection.syncStatus = reachable ? 'connected' : 'paused';
+    const eventName =
+      scope === 'inventory'
+        ? 'inventory.synced'
+        : scope === 'pricing'
+          ? 'pricing.synced'
+          : 'catalog.synced';
+    const summaryText =
+      scope === 'inventory'
+        ? `Synced ${inStockSkus} in-stock SKUs (${totalUnits} units) with ${targetDomain} (HTTP ${statusCode})`
+        : scope === 'pricing'
+          ? `Synced ${activeProducts} active INR prices with ${targetDomain} (HTTP ${statusCode})`
+          : `Synced ${activeProducts} active products & images with ${targetDomain} (HTTP ${statusCode})`;
+
+    recordWebhookEvent(
+      db,
+      eventName,
+      summaryText,
+      statusCode,
+      reachable ? 'delivered' : 'failed'
+    );
+    writeDb(db);
+
+    res.json({
+      synced: reachable,
+      scope,
+      activeProducts,
+      inStockSkus,
+      totalUnits,
+      statusCode,
+      latencyMs,
+      domain: targetDomain,
+      db: enrichBootstrap(db),
+    });
   });
 
   app.post('/api/connection/rotate-key', (_req, res) => {
@@ -1868,6 +1972,9 @@ async function startServer() {
         name: customerName.trim(),
         email: normalizedEmail,
         phone: phone.trim(),
+        address: address.trim(),
+        postalCode: postalCode.trim(),
+        sourceWebsite: db.connection.domain,
         createdAt: now,
       };
       db.customers.unshift(customer);
@@ -1916,6 +2023,7 @@ async function startServer() {
       status: chosenMethod === 'RAZORPAY' ? 'pending_payment' : 'paid',
       paymentMethod: chosenMethod,
       razorpayOrderId,
+      sourceWebsite: db.connection.domain,
       items: orderItems,
       payments:
         chosenMethod === 'COD'

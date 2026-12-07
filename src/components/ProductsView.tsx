@@ -1,6 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Pencil, Plus, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
-import type { Product, ProductStatus } from '../types/store';
+import {
+  Check,
+  ExternalLink,
+  Globe,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react';
+import type { Product, ProductStatus, StoreConnection } from '../types/store';
 import {
   calculateDiscountPercent,
   calculateMargin,
@@ -11,6 +21,10 @@ import { ProductImage } from './ProductImage';
 
 interface ProductsViewProps {
   products: Product[];
+  connectedDomain: string;
+  storeName: string;
+  syncStatus: StoreConnection['syncStatus'];
+  lastSyncAt: string;
   selectedIds: string[];
   onToggleSelect: (id: string) => void;
   onSelectAllVisible: (ids: string[], checked: boolean) => void;
@@ -22,6 +36,9 @@ interface ProductsViewProps {
   ) => Promise<void>;
   onDeleteProduct: (product: Product) => Promise<void>;
   onOpenBulkPrice: () => void;
+  onOpenInventory: () => void;
+  onOpenConnectedWebsite: () => void;
+  onSyncWebsite: (scope: 'products') => Promise<void>;
 }
 
 interface InlineDraft {
@@ -31,6 +48,10 @@ interface InlineDraft {
 
 export const ProductsView: React.FC<ProductsViewProps> = ({
   products,
+  connectedDomain,
+  storeName,
+  syncStatus,
+  lastSyncAt,
   selectedIds,
   onToggleSelect,
   onSelectAllVisible,
@@ -38,12 +59,16 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   onInlinePriceSave,
   onDeleteProduct,
   onOpenBulkPrice,
+  onOpenInventory,
+  onOpenConnectedWebsite,
+  onSyncWebsite,
 }) => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | ProductStatus>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [drafts, setDrafts] = useState<Record<string, InlineDraft>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
   const [inlineError, setInlineError] = useState<string | null>(null);
 
   const categories = useMemo(() => {
@@ -141,8 +166,73 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     }
   };
 
+  const handleSyncCatalog = async () => {
+    setSyncing(true);
+    setInlineError(null);
+    try {
+      await onSyncWebsite('products');
+    } catch (err) {
+      setInlineError(
+        err instanceof Error ? err.message : 'Failed to sync catalog with storefront.'
+      );
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
+      {/* Connected Website Link Bar */}
+      <div className="bg-white border border-stone-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 text-xs min-w-0">
+          <Globe className="w-4 h-4 text-red-600 shrink-0" />
+          <span className="font-medium text-zinc-800">Linked Storefront:</span>
+          <a
+            href={connectedDomain}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-mono text-rose-900 hover:underline truncate"
+          >
+            <span className="truncate">{connectedDomain}</span>
+            <ExternalLink className="w-3 h-3 shrink-0" />
+          </a>
+          <span className="text-stone-300 hidden sm:inline">·</span>
+          <span
+            className={`font-medium whitespace-nowrap ${
+              syncStatus === 'connected' ? 'text-emerald-700' : 'text-amber-700'
+            }`}
+          >
+            {syncStatus === 'connected' ? 'Catalog sync active' : 'Sync paused'}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenInventory}
+            className="px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors whitespace-nowrap"
+          >
+            Inventory
+          </button>
+          <button
+            type="button"
+            onClick={onOpenBulkPrice}
+            className="px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors whitespace-nowrap"
+          >
+            Price Control
+          </button>
+          <button
+            type="button"
+            disabled={syncing}
+            onClick={handleSyncCatalog}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+            <span>{syncing ? 'Syncing...' : 'Sync to Website'}</span>
+          </button>
+        </div>
+      </div>
+
       {/* KPI Overview Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-stone-200 rounded-lg p-4">
@@ -169,11 +259,21 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           <div className="mt-1 text-xs text-stone-500">INR tax-inclusive</div>
         </div>
         <div className="bg-white border border-stone-200 rounded-lg p-4">
-          <div className="text-xs font-medium text-stone-500">Connected Store</div>
-          <div className="mt-1.5 text-base font-semibold text-zinc-900 truncate">
-            KCross India Beauty
+          <div className="text-xs font-medium text-stone-500">Connected Website</div>
+          <button
+            type="button"
+            onClick={onOpenConnectedWebsite}
+            className="mt-1.5 text-base font-semibold text-zinc-900 hover:text-rose-900 truncate block text-left w-full"
+          >
+            {storeName}
+          </button>
+          <div className="mt-1 text-xs font-mono text-stone-500 truncate">
+            {connectedDomain.replace(/^https?:\/\//, '')} ·{' '}
+            {new Date(lastSyncAt).toLocaleTimeString('en-IN', {
+              hour: '2-digit',
+              minute: '2-digit',
+            })}
           </div>
-          <div className="mt-1 text-xs text-emerald-700 font-medium">Live sync active</div>
         </div>
       </div>
 
@@ -261,10 +361,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         {filtered.length === 0 ? (
           <div className="py-16 px-6 text-center">
             <p className="text-sm font-medium text-zinc-900">
-              No products match the current filters.
+              {products.length === 0
+                ? 'No products in your catalog yet.'
+                : 'No products match the current filters.'}
             </p>
             <p className="mt-1 text-xs text-stone-500">
-              Adjust your search or add a new beauty product to KCross India Beauty Store.
+              {products.length === 0
+                ? `Add your first product to sync images, stock, and INR prices with ${connectedDomain}.`
+                : `Adjust your search or add a new beauty product to ${storeName}.`}
             </p>
             <button
               type="button"

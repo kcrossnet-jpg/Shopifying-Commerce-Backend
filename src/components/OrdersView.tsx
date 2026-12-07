@@ -1,6 +1,20 @@
-import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Eye, Search, X } from 'lucide-react';
-import type { OrderRecord, OrderStatus } from '../types/store';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ExternalLink,
+  Eye,
+  Globe,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type {
+  CustomerRecord,
+  OrderRecord,
+  OrderStatus,
+  Product,
+} from '../types/store';
 import { formatINR } from '../utils/pricing';
 import {
   formatOrderStatusLabel,
@@ -8,9 +22,29 @@ import {
   paiseToINR,
 } from '../utils/shopBackend';
 
+export interface CreateOrderInput {
+  customerName: string;
+  customerEmail?: string;
+  phone: string;
+  address: string;
+  city?: string;
+  state?: string;
+  postalCode: string;
+  paymentMethod: 'COD' | 'UPI' | 'RAZORPAY';
+  sourceWebsite: string;
+  items: Array<{ productId: string; quantity: number }>;
+}
+
 interface OrdersViewProps {
   orders: OrderRecord[];
+  products: Product[];
+  customers: CustomerRecord[];
+  connectedDomain: string;
+  focusOrderId?: string | null;
+  onClearFocusOrder?: () => void;
   onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
+  onCreateOrder: (payload: CreateOrderInput) => Promise<void>;
+  onInspectCustomer?: (customerId: string | null, email: string | null) => void;
 }
 
 const STATUS_FILTERS: Array<'all' | OrderStatus> = [
@@ -39,13 +73,42 @@ function getStatusColorClass(status: OrderStatus): string {
 
 export const OrdersView: React.FC<OrdersViewProps> = ({
   orders,
+  products,
+  customers,
+  connectedDomain,
+  focusOrderId,
+  onClearFocusOrder,
   onUpdateOrderStatus,
+  onCreateOrder,
+  onInspectCustomer,
 }) => {
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [search, setSearch] = useState('');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Create order modal state
+  const [createOpen, setCreateOpen] = useState(false);
+  const [selectedCustomerId, setSelectedCustomerId] = useState('');
+  const [customerName, setCustomerName] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [city, setCity] = useState('');
+  const [stateName, setStateName] = useState('');
+  const [postalCode, setPostalCode] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'COD' | 'RAZORPAY'>('UPI');
+  const [lineItems, setLineItems] = useState<Array<{ productId: string; quantity: number }>>([]);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (focusOrderId) {
+      setSelectedOrderId(focusOrderId);
+      onClearFocusOrder?.();
+    }
+  }, [focusOrderId, onClearFocusOrder]);
 
   const selectedOrder = useMemo(
     () => orders.find((o) => o.id === selectedOrderId) || null,
@@ -84,6 +147,81 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     });
   }, [orders, statusFilter, search]);
 
+  const availableProducts = useMemo(
+    () => products.filter((p) => p.stock > 0),
+    [products]
+  );
+
+  const openCreateModal = () => {
+    setCreateError(null);
+    setSelectedCustomerId('');
+    setCustomerName('');
+    setCustomerEmail('');
+    setPhone('');
+    setAddress('');
+    setCity('');
+    setStateName('');
+    setPostalCode('');
+    setPaymentMethod('UPI');
+    setLineItems(
+      availableProducts.length > 0
+        ? [{ productId: availableProducts[0].id, quantity: 1 }]
+        : []
+    );
+    setCreateOpen(true);
+  };
+
+  const handlePickExistingCustomer = (custId: string) => {
+    setSelectedCustomerId(custId);
+    const found = customers.find((c) => c.id === custId);
+    if (!found) return;
+    setCustomerName(found.name);
+    setCustomerEmail(found.email);
+    setPhone(found.phone || '');
+    setAddress(found.address || '');
+    setCity(found.city || '');
+    setStateName(found.state || '');
+    setPostalCode(found.postalCode || '');
+  };
+
+  const orderDraftTotal = useMemo(() => {
+    return lineItems.reduce((sum, line) => {
+      const prod = products.find((p) => p.id === line.productId);
+      return sum + (prod ? prod.price * line.quantity : 0);
+    }, 0);
+  }, [lineItems, products]);
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (lineItems.length === 0) {
+      setCreateError('Add at least one in-stock product.');
+      return;
+    }
+    setCreating(true);
+    setCreateError(null);
+    try {
+      await onCreateOrder({
+        customerName,
+        customerEmail: customerEmail || undefined,
+        phone,
+        address,
+        city: city || undefined,
+        state: stateName || undefined,
+        postalCode,
+        paymentMethod,
+        sourceWebsite: connectedDomain,
+        items: lineItems,
+      });
+      setCreateOpen(false);
+    } catch (err) {
+      setCreateError(
+        err instanceof Error ? err.message : 'Failed to create order.'
+      );
+    } finally {
+      setCreating(false);
+    }
+  };
+
   const handleTransition = async (orderId: string, nextStatus: OrderStatus) => {
     setUpdatingStatus(true);
     setError(null);
@@ -100,6 +238,31 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Connected Website Link Bar */}
+      <div className="bg-white border border-stone-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 text-xs min-w-0">
+          <Globe className="w-4 h-4 text-red-600 shrink-0" />
+          <span className="font-medium text-zinc-800">Linked Storefront:</span>
+          <a
+            href={connectedDomain}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-mono text-rose-900 hover:underline truncate"
+          >
+            <span className="truncate">{connectedDomain}</span>
+            <ExternalLink className="w-3 h-3 shrink-0" />
+          </a>
+        </div>
+        <button
+          type="button"
+          onClick={openCreateModal}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg transition-colors whitespace-nowrap shrink-0"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>New Order</span>
+        </button>
+      </div>
+
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-stone-200 rounded-lg p-4">
@@ -107,7 +270,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           <div className="mt-1.5 text-2xl font-semibold text-zinc-900 tabular-nums">
             {metrics.totalOrders}
           </div>
-          <div className="mt-1 text-xs text-stone-500">Storefront & API orders</div>
+          <div className="mt-1 text-xs text-stone-500">Linked website & storefront</div>
         </div>
         <div className="bg-white border border-stone-200 rounded-lg p-4">
           <div className="text-xs font-medium text-stone-500">Active Revenue</div>
@@ -174,7 +337,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
         {filteredOrders.length === 0 ? (
           <div className="py-14 px-6 text-center text-sm text-stone-500">
-            No orders match the selected filter.
+            {orders.length === 0
+              ? 'No orders yet.'
+              : 'No orders match the selected filter.'}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -215,9 +380,24 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         </button>
                       </td>
                       <td className="py-3 px-3 min-w-[180px]">
-                        <div className="font-medium text-zinc-900">
-                          {order.customerName}
-                        </div>
+                        {onInspectCustomer ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onInspectCustomer(
+                                order.customerId,
+                                order.customerEmail
+                              )
+                            }
+                            className="font-medium text-zinc-900 hover:text-rose-900 text-left transition-colors"
+                          >
+                            {order.customerName}
+                          </button>
+                        ) : (
+                          <div className="font-medium text-zinc-900">
+                            {order.customerName}
+                          </div>
+                        )}
                         <div className="text-xs text-stone-500 font-mono tabular-nums">
                           {order.phone}
                         </div>
@@ -274,6 +454,272 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Create Order Modal */}
+      {createOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-zinc-950/45 flex items-center justify-center p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-order-title"
+        >
+          <div className="bg-[#FAF9F7] border border-stone-200 rounded-xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-6 py-4 bg-white border-b border-stone-200 flex items-center justify-between gap-4">
+              <div>
+                <h2
+                  id="create-order-title"
+                  className="text-base font-semibold text-zinc-900"
+                >
+                  Record Website Order
+                </h2>
+                <p className="text-xs text-stone-500 font-mono truncate">
+                  Linked to {connectedDomain}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                aria-label="Close new order modal"
+                className="p-2 text-stone-500 hover:text-zinc-900 hover:bg-stone-100 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleCreateSubmit}
+              className="flex-1 overflow-y-auto p-6 space-y-5"
+            >
+              {createError && (
+                <div
+                  role="alert"
+                  className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs font-medium text-red-800"
+                >
+                  {createError}
+                </div>
+              )}
+
+              <div className="bg-white border border-stone-200 rounded-lg p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="order-existing-customer"
+                    className="text-xs font-semibold text-zinc-900"
+                  >
+                    Customer Details
+                  </label>
+                  <select
+                    id="order-existing-customer"
+                    value={selectedCustomerId}
+                    onChange={(e) => handlePickExistingCustomer(e.target.value)}
+                    className="h-8 px-2.5 text-xs bg-stone-50 border border-stone-200 rounded-md"
+                  >
+                    <option value="">New or select saved customer...</option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.email})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    required
+                    placeholder="Customer Name"
+                    aria-label="Order customer name"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    className="h-9 px-3 text-sm border border-stone-200 rounded-lg"
+                  />
+                  <input
+                    type="email"
+                    placeholder="Email (optional)"
+                    aria-label="Order customer email"
+                    value={customerEmail}
+                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    className="h-9 px-3 text-sm border border-stone-200 rounded-lg"
+                  />
+                  <input
+                    type="tel"
+                    required
+                    placeholder="Phone (+91)"
+                    aria-label="Order customer phone"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="h-9 px-3 text-sm font-mono border border-stone-200 rounded-lg"
+                  />
+                </div>
+
+                <input
+                  type="text"
+                  required
+                  placeholder="Delivery Street Address"
+                  aria-label="Order delivery address"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  className="w-full h-9 px-3 text-sm border border-stone-200 rounded-lg"
+                />
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <input
+                    type="text"
+                    placeholder="City"
+                    aria-label="Delivery city"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    className="h-9 px-3 text-sm border border-stone-200 rounded-lg"
+                  />
+                  <input
+                    type="text"
+                    placeholder="State"
+                    aria-label="Delivery state"
+                    value={stateName}
+                    onChange={(e) => setStateName(e.target.value)}
+                    className="h-9 px-3 text-sm border border-stone-200 rounded-lg"
+                  />
+                  <input
+                    type="text"
+                    required
+                    placeholder="PIN Code"
+                    aria-label="Delivery PIN code"
+                    value={postalCode}
+                    onChange={(e) => setPostalCode(e.target.value)}
+                    className="h-9 px-3 text-sm font-mono border border-stone-200 rounded-lg"
+                  />
+                  <select
+                    aria-label="Order payment method"
+                    value={paymentMethod}
+                    onChange={(e) =>
+                      setPaymentMethod(
+                        e.target.value as 'UPI' | 'COD' | 'RAZORPAY'
+                      )
+                    }
+                    className="h-9 px-2.5 text-xs font-medium bg-white border border-stone-200 rounded-lg"
+                  >
+                    <option value="UPI">UPI</option>
+                    <option value="COD">COD</option>
+                    <option value="RAZORPAY">RAZORPAY</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="bg-white border border-stone-200 rounded-lg p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-zinc-900">
+                    Order Items
+                  </span>
+                  {availableProducts.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLineItems((prev) => [
+                          ...prev,
+                          { productId: availableProducts[0].id, quantity: 1 },
+                        ])
+                      }
+                      className="text-xs font-medium text-rose-900 hover:underline"
+                    >
+                      + Add Line Item
+                    </button>
+                  )}
+                </div>
+
+                {lineItems.length === 0 ? (
+                  <p className="py-3 text-xs text-stone-500">
+                    No in-stock products in your catalog yet. Add an active product with stock first.
+                  </p>
+                ) : (
+                  lineItems.map((line, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <select
+                      aria-label={`Product for line ${idx + 1}`}
+                      value={line.productId}
+                      onChange={(e) =>
+                        setLineItems((prev) =>
+                          prev.map((row, rIdx) =>
+                            rIdx === idx
+                              ? { ...row, productId: e.target.value }
+                              : row
+                          )
+                        )
+                      }
+                      className="flex-1 h-9 px-2.5 text-xs bg-white border border-stone-200 rounded-lg"
+                    >
+                      {availableProducts.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.title} ({formatINR(p.price)} · {p.stock} left)
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min={1}
+                      aria-label={`Quantity for line ${idx + 1}`}
+                      value={line.quantity}
+                      onChange={(e) =>
+                        setLineItems((prev) =>
+                          prev.map((row, rIdx) =>
+                            rIdx === idx
+                              ? {
+                                  ...row,
+                                  quantity: Math.max(
+                                    1,
+                                    Number(e.target.value) || 1
+                                  ),
+                                }
+                              : row
+                          )
+                        )
+                      }
+                      className="w-20 h-9 px-2 text-right text-xs font-mono tabular-nums border border-stone-200 rounded-lg"
+                    />
+                    {lineItems.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label={`Remove line ${idx + 1}`}
+                        onClick={() =>
+                          setLineItems((prev) =>
+                            prev.filter((_, rIdx) => rIdx !== idx)
+                          )
+                        }
+                        className="p-1.5 text-stone-400 hover:text-red-700"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                ))
+                )}
+
+                <div className="pt-2 border-t border-stone-100 flex items-center justify-between text-xs font-semibold">
+                  <span>Order Total</span>
+                  <span className="font-mono tabular-nums text-sm text-zinc-900">
+                    {formatINR(orderDraftTotal)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen(false)}
+                  className="px-4 py-2 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={creating}
+                  className="px-4 py-2 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg disabled:opacity-50"
+                >
+                  {creating ? 'Creating...' : 'Create Order'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Order Detail & Lifecycle Modal */}
       {selectedOrder && (
@@ -339,7 +785,26 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="bg-white border border-stone-200 rounded-lg p-4 space-y-1 text-xs">
-                  <div className="font-semibold text-zinc-900">Customer & Contact</div>
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-zinc-900">
+                      Customer & Contact
+                    </span>
+                    {onInspectCustomer && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedOrderId(null);
+                          onInspectCustomer(
+                            selectedOrder.customerId,
+                            selectedOrder.customerEmail
+                          );
+                        }}
+                        className="text-[11px] font-medium text-rose-900 hover:underline"
+                      >
+                        View Profile
+                      </button>
+                    )}
+                  </div>
                   <div className="text-zinc-800">{selectedOrder.customerName}</div>
                   {selectedOrder.customerEmail && (
                     <div className="text-stone-600">{selectedOrder.customerEmail}</div>
@@ -349,7 +814,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   </div>
                 </div>
                 <div className="bg-white border border-stone-200 rounded-lg p-4 space-y-1 text-xs">
-                  <div className="font-semibold text-zinc-900">Delivery Address</div>
+                  <div className="font-semibold text-zinc-900">Delivery & Source</div>
                   <div className="text-zinc-800">{selectedOrder.address}</div>
                   {(selectedOrder.city || selectedOrder.state) && (
                     <div className="text-stone-600">
@@ -360,6 +825,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   )}
                   <div className="font-mono tabular-nums text-stone-600">
                     PIN {selectedOrder.postalCode}
+                  </div>
+                  <div className="pt-1 text-[11px] font-mono text-stone-500 truncate">
+                    {selectedOrder.sourceWebsite || connectedDomain}
                   </div>
                 </div>
               </div>

@@ -1,6 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, CheckCircle2 } from 'lucide-react';
-import type { PriceChangeLog, Product } from '../types/store';
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  CheckCircle2,
+  ExternalLink,
+  Globe,
+  RefreshCw,
+} from 'lucide-react';
+import type { PriceChangeLog, Product, StoreConnection } from '../types/store';
 import {
   applyBulkPriceRule,
   calculateMargin,
@@ -14,6 +21,9 @@ interface PriceControlViewProps {
   products: Product[];
   priceLogs: PriceChangeLog[];
   preselectedIds: string[];
+  connectedDomain: string;
+  storeName: string;
+  syncStatus: StoreConnection['syncStatus'];
   onApplyBulkPrice: (
     productIds: string[],
     rule: {
@@ -24,13 +34,22 @@ interface PriceControlViewProps {
     },
     note: string
   ) => Promise<number>;
+  onSyncWebsite: (scope: 'pricing') => Promise<void>;
+  onOpenProducts: () => void;
+  onOpenInventory: () => void;
 }
 
 export const PriceControlView: React.FC<PriceControlViewProps> = ({
   products,
   priceLogs,
   preselectedIds,
+  connectedDomain,
+  storeName,
+  syncStatus,
   onApplyBulkPrice,
+  onSyncWebsite,
+  onOpenProducts,
+  onOpenInventory,
 }) => {
   const [scope, setScope] = useState<'all_active' | 'category' | 'selected'>(
     preselectedIds.length > 0 ? 'selected' : 'all_active'
@@ -44,6 +63,7 @@ export const PriceControlView: React.FC<PriceControlViewProps> = ({
   const [rounding, setRounding] = useState<BulkPriceRounding>('ending_99');
   const [note, setNote] = useState<string>('Seasonal beauty store price calibration');
   const [applying, setApplying] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
@@ -109,7 +129,7 @@ export const PriceControlView: React.FC<PriceControlViewProps> = ({
       );
       setFeedback({
         type: 'success',
-        text: `Updated prices for ${updated} ${updated === 1 ? 'product' : 'products'} and synced to KCross India Beauty Store.`,
+        text: `Updated prices for ${updated} ${updated === 1 ? 'product' : 'products'} and synced to ${storeName} (${connectedDomain}).`,
       });
     } catch (err) {
       setFeedback({
@@ -121,8 +141,78 @@ export const PriceControlView: React.FC<PriceControlViewProps> = ({
     }
   };
 
+  const handleSyncPrices = async () => {
+    setSyncing(true);
+    setFeedback(null);
+    try {
+      await onSyncWebsite('pricing');
+      setFeedback({
+        type: 'success',
+        text: `Synced active INR prices with ${connectedDomain}.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to sync pricing with storefront.',
+      });
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
+      {/* Connected Website Link Bar */}
+      <div className="bg-white border border-stone-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 text-xs min-w-0">
+          <Globe className="w-4 h-4 text-red-600 shrink-0" />
+          <span className="font-medium text-zinc-800">Linked Storefront:</span>
+          <a
+            href={connectedDomain}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-mono text-rose-900 hover:underline truncate"
+          >
+            <span className="truncate">{connectedDomain}</span>
+            <ExternalLink className="w-3 h-3 shrink-0" />
+          </a>
+          <span className="text-stone-300 hidden sm:inline">·</span>
+          <span
+            className={`font-medium whitespace-nowrap ${
+              syncStatus === 'connected' ? 'text-emerald-700' : 'text-amber-700'
+            }`}
+          >
+            {syncStatus === 'connected' ? 'INR pricing synced' : 'Sync paused'}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenProducts}
+            className="px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors whitespace-nowrap"
+          >
+            Products
+          </button>
+          <button
+            type="button"
+            onClick={onOpenInventory}
+            className="px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors whitespace-nowrap"
+          >
+            Inventory
+          </button>
+          <button
+            type="button"
+            disabled={syncing}
+            onClick={handleSyncPrices}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+            <span>{syncing ? 'Syncing...' : 'Sync Prices to Website'}</span>
+          </button>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 xl:grid-cols-5 gap-6">
         {/* Rule Builder */}
         <form
@@ -315,7 +405,7 @@ export const PriceControlView: React.FC<PriceControlViewProps> = ({
                 Live Price Change Preview
               </h3>
               <p className="text-xs text-stone-500">
-                Review calculated prices and margins before pushing to KCross India Beauty Store
+                Review calculated prices and margins before pushing to {storeName} ({connectedDomain})
               </p>
             </div>
             <span className="text-xs font-mono tabular-nums text-stone-500 whitespace-nowrap">

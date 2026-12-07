@@ -1,20 +1,32 @@
-import React, { useState } from 'react';
-import { Globe } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  ExternalLink,
+  Globe,
+  Monitor,
+  RefreshCw,
+  Smartphone,
+} from 'lucide-react';
 import type { StoreConnection } from '../types/store';
-import { StorefrontView } from './StorefrontView';
+
+interface VerifyResult {
+  reachable: boolean;
+  statusCode: number;
+  latencyMs: number;
+  title: string;
+  domain: string;
+}
 
 interface StoreConnectionViewProps {
   connection: StoreConnection;
-  refreshTrigger: number;
   onSaveConnection: (patch: Partial<StoreConnection>) => Promise<void>;
-  onOrderCreated: () => Promise<void>;
+  onVerifyConnection: (domain?: string) => Promise<VerifyResult>;
 }
 
 export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
   connection,
-  refreshTrigger,
   onSaveConnection,
-  onOrderCreated,
+  onVerifyConnection,
 }) => {
   const [storeName, setStoreName] = useState(connection.storeName);
   const [tagline, setTagline] = useState(
@@ -23,8 +35,22 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
   const [domain, setDomain] = useState(connection.domain);
   const [autoSync, setAutoSync] = useState(connection.autoSyncStorefront);
   const [saving, setSaving] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [verifyInfo, setVerifyInfo] = useState<VerifyResult | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const [viewportMode, setViewportMode] = useState<'desktop' | 'mobile'>(
+    'desktop'
+  );
+  const [frameKey, setFrameKey] = useState(0);
+
+  useEffect(() => {
+    setStoreName(connection.storeName);
+    setTagline(connection.tagline || 'India Beauty Commerce');
+    setDomain(connection.domain);
+    setAutoSync(connection.autoSyncStorefront);
+  }, [connection]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,13 +64,36 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
         domain,
         autoSyncStorefront: autoSync,
       });
-      setStatusMessage('Connected website updated.');
+      setFrameKey((k) => k + 1);
+      setStatusMessage('Connected website updated and linked.');
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Failed to update connected website.'
+        err instanceof Error
+          ? err.message
+          : 'Failed to update connected website.'
       );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleVerify = async () => {
+    setVerifying(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const result = await onVerifyConnection(domain);
+      setVerifyInfo(result);
+      setFrameKey((k) => k + 1);
+      setStatusMessage(
+        `Linked to ${result.title} (HTTP ${result.statusCode} · ${result.latencyMs}ms).`
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to reach connected website.'
+      );
+    } finally {
+      setVerifying(false);
     }
   };
 
@@ -74,7 +123,7 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
         onSubmit={handleSave}
         className="bg-white border border-stone-200 rounded-lg p-6 space-y-5"
       >
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="w-9 h-9 rounded-lg bg-red-50/80 border border-red-100 flex items-center justify-center shrink-0">
               <Globe className="w-4 h-4 text-red-600" />
@@ -84,27 +133,39 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
                 Connected Website
               </h2>
               <p className="text-xs text-stone-500">
-                Manage the storefront connected to your Shopifying catalog, images, and INR pricing
+                Linked to your live storefront, orders, and customer directory
               </p>
             </div>
           </div>
-          <span
-            className={`text-xs font-medium whitespace-nowrap ${
-              connection.syncStatus === 'connected'
-                ? 'text-emerald-700'
-                : 'text-amber-700'
-            }`}
-          >
-            {connection.syncStatus === 'connected' ? 'Connected' : 'Paused'}
-          </span>
+          <div className="flex items-center gap-3">
+            <span
+              className={`text-xs font-medium whitespace-nowrap ${
+                connection.syncStatus === 'connected'
+                  ? 'text-emerald-700'
+                  : 'text-amber-700'
+              }`}
+            >
+              {connection.syncStatus === 'connected' ? 'Connected' : 'Paused'}
+            </span>
+            <a
+              href={connection.domain}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <span>Open Website</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
         </div>
 
         {statusMessage && (
           <div
             role="status"
-            className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-medium text-emerald-800"
+            className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-medium text-emerald-800 flex items-center gap-2"
           >
-            {statusMessage}
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{statusMessage}</span>
           </div>
         )}
 
@@ -117,7 +178,7 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_1.6fr] gap-4">
           <div>
             <label
               htmlFor="conn-store-name"
@@ -163,11 +224,22 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
               required
               value={domain}
               onChange={(e) => setDomain(e.target.value)}
-              placeholder="https://kcrossindiabeautystore.com"
+              placeholder="https://kcross-india-store.kcross-net.workers.dev"
               className="w-full h-10 px-3 text-sm font-mono bg-white border border-stone-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-900/20"
             />
           </div>
         </div>
+
+        {verifyInfo && (
+          <div className="text-xs text-stone-600 flex flex-wrap items-center gap-x-4 gap-y-1 bg-stone-50 border border-stone-200 rounded-lg px-3.5 py-2.5">
+            <span>
+              <strong className="text-zinc-900">Title:</strong> {verifyInfo.title}
+            </span>
+            <span className="font-mono tabular-nums">
+              HTTP {verifyInfo.statusCode} · {verifyInfo.latencyMs}ms
+            </span>
+          </div>
+        )}
 
         <div className="pt-2 border-t border-stone-100 flex flex-wrap items-center justify-between gap-4">
           <label className="flex items-center gap-2.5 text-xs text-zinc-800 cursor-pointer">
@@ -178,11 +250,22 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
               className="rounded border-stone-300 text-rose-900 focus:ring-rose-900"
             />
             <span>
-              Automatically sync product images and INR prices to the connected website
+              Automatically sync product images, INR prices, orders, and customers
             </span>
           </label>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={verifying}
+              onClick={handleVerify}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${verifying ? 'animate-spin' : ''}`}
+              />
+              <span>{verifying ? 'Verifying...' : 'Verify Live Link'}</span>
+            </button>
             <button
               type="button"
               onClick={handleToggleSync}
@@ -204,25 +287,92 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
       </form>
 
       {/* Embedded Live Storefront */}
-      <section aria-label="Connected Website Live Storefront" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <section
+        aria-label="Connected Website Live Storefront"
+        className="space-y-3"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-zinc-900">
               Live Storefront
             </h3>
             <p className="text-xs text-stone-500">
-              Live customer storefront connected to {connection.domain}
+              Connected to{' '}
+              <a
+                href={connection.domain}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-mono text-rose-900 hover:underline"
+              >
+                {connection.domain}
+              </a>
             </p>
           </div>
-          <span className="text-xs font-mono text-stone-500 truncate">
-            {connection.domain}
-          </span>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setViewportMode('desktop')}
+              aria-label="Desktop preview"
+              className={`p-2 rounded-lg border transition-colors ${
+                viewportMode === 'desktop'
+                  ? 'bg-zinc-900 text-white border-zinc-900'
+                  : 'bg-white text-zinc-600 border-stone-200 hover:bg-stone-50'
+              }`}
+            >
+              <Monitor className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewportMode('mobile')}
+              aria-label="Mobile preview"
+              className={`p-2 rounded-lg border transition-colors ${
+                viewportMode === 'mobile'
+                  ? 'bg-zinc-900 text-white border-zinc-900'
+                  : 'bg-white text-zinc-600 border-stone-200 hover:bg-stone-50'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setFrameKey((k) => k + 1)}
+              aria-label="Reload live website"
+              className="p-2 rounded-lg bg-white text-zinc-600 border border-stone-200 hover:bg-stone-50 transition-colors"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
-        <StorefrontView
-          refreshTrigger={refreshTrigger}
-          onOrderCreated={onOrderCreated}
-        />
+        <div className="bg-stone-100 border border-stone-200 rounded-xl overflow-hidden">
+          <div className="bg-white border-b border-stone-200 px-4 py-2 flex items-center justify-between gap-3 text-xs">
+            <span className="font-mono text-stone-600 truncate">
+              {connection.domain}
+            </span>
+            <a
+              href={connection.domain}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-rose-900 hover:underline whitespace-nowrap shrink-0"
+            >
+              <span>Open in new tab</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+          <div className="flex justify-center bg-stone-200/50">
+            <iframe
+              key={`${connection.domain}-${frameKey}`}
+              src={connection.domain}
+              title={`Live storefront for ${connection.storeName}`}
+              className={`bg-white border-0 transition-all duration-200 ${
+                viewportMode === 'mobile'
+                  ? 'w-[390px] h-[700px] border-x border-stone-300 shadow-sm'
+                  : 'w-full h-[700px]'
+              }`}
+            />
+          </div>
+        </div>
       </section>
     </div>
   );

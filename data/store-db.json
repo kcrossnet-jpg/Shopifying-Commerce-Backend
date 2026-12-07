@@ -1,356 +1,87 @@
 {
-  "products": [
-    {
-      "id": "prod_kumkumadi_01",
-      "title": "Kashmiri Saffron Kumkumadi Radiance Elixir",
-      "handle": "kashmiri-saffron-kumkumadi-radiance-elixir",
-      "sku": "KCB-SER-001",
-      "category": "Serums & Elixirs",
-      "description": "Cold-infused Pampore saffron, red sandalwood, and 16 Ayurvedic botanicals in a lightweight facial oil serum designed to restore overnight luminosity.",
-      "status": "active",
-      "price": 1899,
-      "compareAtPrice": 2299,
-      "costPerItem": 640,
-      "gstRate": 18,
-      "stock": 48,
-      "updatedAt": "2026-11-14T11:45:43.009Z",
-      "images": [
-        {
-          "id": "img_kumkumadi_1",
-          "url": "/src/assets/images/product_kumkumadi_serum_1794656497046.jpg",
-          "alt": "Kashmiri Saffron Kumkumadi Radiance Elixir amber dropper bottle",
-          "isPrimary": true,
-          "position": 0
-        },
-        {
-          "id": "img_kumkumadi_2",
-          "url": "/src/assets/images/hero_kcross_beauty_1794656496755.jpg",
-          "alt": "KCross India Beauty Store botanical apothecary flatlay",
-          "isPrimary": false,
-          "position": 1
-        }
-      ],
-      "reorderLevel": 15
-    },
-    {
-      "id": "prod_rosewater_02",
-      "title": "Kannauj Damask Rosewater Toning Mist",
-      "handle": "kannauj-damask-rosewater-toning-mist",
-      "sku": "KCB-MST-002",
-      "category": "Tonics & Mists",
-      "description": "Single-origin steam-distilled Rosa damascena hydrosol harvested in Kannauj. Calms reactive skin and preps moisture barriers prior to serums.",
-      "status": "active",
-      "price": 899,
-      "compareAtPrice": 1099,
-      "costPerItem": 285,
-      "gstRate": 18,
-      "stock": 86,
-      "updatedAt": "2026-11-14T11:47:02.739Z",
-      "images": [
-        {
-          "id": "img_rose_1",
-          "url": "/src/assets/images/product_rosewater_mist_1794656496647.jpg",
-          "alt": "Kannauj Damask Rosewater Toning Mist frosted spray bottle",
-          "isPrimary": true,
-          "position": 0
-        }
-      ],
-      "reorderLevel": 15
-    },
-    {
-      "id": "prod_turmeric_03",
-      "title": "Kasturi Turmeric & Wild Honey Gel Cleanser",
-      "handle": "kasturi-turmeric-wild-honey-gel-cleanser",
-      "sku": "KCB-CLN-003",
-      "category": "Cleansers",
-      "description": "Non-stripping sulphate-free botanical gel cleanser formulated with non-staining Kasturi Manjal turmeric, raw forest honey, and licorice root.",
-      "status": "active",
-      "price": 1149,
-      "compareAtPrice": 1399,
-      "costPerItem": 390,
-      "gstRate": 18,
-      "stock": 64,
-      "updatedAt": "2026-11-14T11:45:43.009Z",
-      "images": [
-        {
-          "id": "img_cleanser_1",
-          "url": "/src/assets/images/product_turmeric_cleanser_1794656498183.jpg",
-          "alt": "Kasturi Turmeric and Wild Honey Gel Cleanser pump bottle",
-          "isPrimary": true,
-          "position": 0
-        }
-      ],
-      "reorderLevel": 15
-    },
-    {
-      "id": "prod_hibiscus_04",
-      "title": "Pressed Hibiscus & Desi Ghee Lip & Cheek Balm",
-      "handle": "pressed-hibiscus-desi-ghee-lip-cheek-balm",
-      "sku": "KCB-LIP-004",
-      "category": "Lip & Cheek",
-      "description": "Buildable crimson botanical tint whipped with washed A2 cow ghee, kokum butter, and cold-pressed hibiscus petal extract.",
-      "status": "active",
-      "price": 699,
-      "compareAtPrice": 849,
-      "costPerItem": 210,
-      "gstRate": 12,
-      "stock": 112,
-      "updatedAt": "2026-11-14T11:45:43.009Z",
-      "images": [
-        {
-          "id": "img_hibiscus_1",
-          "url": "/src/assets/images/product_hibiscus_lip_tint_1794656498009.jpg",
-          "alt": "Pressed Hibiscus and Desi Ghee Lip and Cheek Balm glass jar",
-          "isPrimary": true,
-          "position": 0
-        }
-      ],
-      "reorderLevel": 15
-    },
-    {
-      "id": "prod_bhringraj_05",
-      "title": "Bhringraj & Black Sesame Root Hair Oil",
-      "handle": "bhringraj-black-sesame-root-hair-oil",
-      "sku": "KCB-HAR-005",
-      "category": "Hair Care",
-      "description": "Slow-simmered iron-vessel infusion of Bhringraj leaves, wild amla, brahmi, and cold-pressed black sesame oil for scalp vitality.",
-      "status": "active",
-      "price": 1299,
-      "compareAtPrice": 1549,
-      "costPerItem": 420,
-      "gstRate": 12,
-      "stock": 44,
-      "updatedAt": "2026-11-21T10:54:35.785Z",
-      "images": [
-        {
-          "id": "img_bhringraj_1",
-          "url": "/src/assets/images/product_bhringraj_hair_oil_1794656498111.jpg",
-          "alt": "Bhringraj and Black Sesame Root Hair Oil apothecary bottle",
-          "isPrimary": true,
-          "position": 0
-        }
-      ],
-      "reorderLevel": 15
-    }
-  ],
-  "priceLogs": [
-    {
-      "id": "plog_6c32e865",
-      "productId": "prod_rosewater_02",
-      "productTitle": "Kannauj Damask Rosewater Toning Mist",
-      "sku": "KCB-MST-002",
-      "oldPrice": 949,
-      "newPrice": 899,
-      "oldCompareAtPrice": 1099,
-      "newCompareAtPrice": 1099,
-      "source": "inline",
-      "note": "Inline catalog price adjustment",
-      "createdAt": "2026-11-14T11:47:02.739Z"
-    },
-    {
-      "id": "plog_a60a7c2c",
-      "productId": "prod_rosewater_02",
-      "productTitle": "Kannauj Damask Rosewater Toning Mist",
-      "sku": "KCB-MST-002",
-      "oldPrice": 899,
-      "newPrice": 949,
-      "oldCompareAtPrice": 1099,
-      "newCompareAtPrice": 1099,
-      "source": "inline",
-      "note": "Inline catalog price adjustment",
-      "createdAt": "2026-11-14T11:46:10.482Z"
-    },
-    {
-      "id": "plog_seed_1",
-      "productId": "prod_kumkumadi_01",
-      "productTitle": "Kashmiri Saffron Kumkumadi Radiance Elixir",
-      "sku": "KCB-SER-001",
-      "oldPrice": 2199,
-      "newPrice": 1899,
-      "oldCompareAtPrice": 2299,
-      "newCompareAtPrice": 2299,
-      "source": "inline",
-      "note": "Festive seasonal price calibration",
-      "createdAt": "2026-11-14T05:45:43.009Z"
-    },
-    {
-      "id": "plog_seed_2",
-      "productId": "prod_hibiscus_04",
-      "productTitle": "Pressed Hibiscus & Desi Ghee Lip & Cheek Balm",
-      "sku": "KCB-LIP-004",
-      "oldPrice": 749,
-      "newPrice": 699,
-      "oldCompareAtPrice": 849,
-      "newCompareAtPrice": 849,
-      "source": "bulk",
-      "note": "End-in-99 psychological price alignment",
-      "createdAt": "2026-11-14T09:45:43.009Z"
-    }
-  ],
-  "inventoryMovements": [
-    {
-      "id": "mov_4780d282",
-      "productId": "prod_bhringraj_05",
-      "sku": "KCB-HAR-005",
-      "productTitle": "Bhringraj & Black Sesame Root Hair Oil",
-      "change": 5,
-      "reason": "restock",
-      "reference": "BATCH-VERIFY-01",
-      "createdAt": "2026-11-21T10:54:35.785Z"
-    },
-    {
-      "id": "mov_seed_1",
-      "productId": "prod_kumkumadi_01",
-      "sku": "KCB-SER-001",
-      "productTitle": "Kashmiri Saffron Kumkumadi Radiance Elixir",
-      "change": 49,
-      "reason": "initial",
-      "reference": null,
-      "createdAt": "2026-11-20T02:54:35.785Z"
-    },
-    {
-      "id": "mov_seed_2",
-      "productId": "prod_kumkumadi_01",
-      "sku": "KCB-SER-001",
-      "productTitle": "Kashmiri Saffron Kumkumadi Radiance Elixir",
-      "change": -1,
-      "reason": "sale",
-      "reference": "ORD-KCB-1041",
-      "createdAt": "2026-11-20T02:54:35.785Z"
-    },
-    {
-      "id": "mov_seed_3",
-      "productId": "prod_bhringraj_05",
-      "sku": "KCB-HAR-005",
-      "productTitle": "Bhringraj & Black Sesame Root Hair Oil",
-      "change": 16,
-      "reason": "restock",
-      "reference": "BATCH-AYU-11",
-      "createdAt": "2026-11-20T16:54:35.785Z"
-    },
-    {
-      "id": "mov_seed_4",
-      "productId": "prod_bhringraj_05",
-      "sku": "KCB-HAR-005",
-      "productTitle": "Bhringraj & Black Sesame Root Hair Oil",
-      "change": -2,
-      "reason": "sale",
-      "reference": "ORD-KCB-1042",
-      "createdAt": "2026-11-20T16:54:35.785Z"
-    }
-  ],
-  "customers": [
-    {
-      "id": "cust_seed_1",
-      "name": "Ananya Verma",
-      "email": "ananya.verma@example.in",
-      "phone": "+919820144510",
-      "createdAt": "2026-11-20T02:54:35.785Z"
-    },
-    {
-      "id": "cust_seed_2",
-      "name": "Meera Nair",
-      "email": "meera.nair@example.in",
-      "phone": "+919845098211",
-      "createdAt": "2026-11-20T16:54:35.785Z"
-    }
-  ],
-  "orders": [
-    {
-      "id": "ord_seed_1",
-      "orderNumber": "ORD-KCB-1041",
-      "customerId": "cust_seed_1",
-      "customerName": "Ananya Verma",
-      "customerEmail": "ananya.verma@example.in",
-      "phone": "+919820144510",
-      "address": "42 Bandra West, Pali Hill",
-      "city": "Mumbai",
-      "state": "Maharashtra",
-      "postalCode": "400050",
-      "status": "shipped",
-      "paymentMethod": "RAZORPAY",
-      "razorpayOrderId": "order_KCB1041RZP",
-      "items": [
-        {
-          "productId": "prod_kumkumadi_01",
-          "title": "Kashmiri Saffron Kumkumadi Radiance Elixir",
-          "sku": "KCB-SER-001",
-          "price": 1899,
-          "unitPricePaise": 189900,
-          "quantity": 1,
-          "lineTotalPaise": 189900
-        },
-        {
-          "productId": "prod_rosewater_02",
-          "title": "Kannauj Damask Rosewater Toning Mist",
-          "sku": "KCB-MST-002",
-          "price": 899,
-          "unitPricePaise": 89900,
-          "quantity": 1,
-          "lineTotalPaise": 89900
-        }
-      ],
-      "payments": [
-        {
-          "id": "pay_seed_1",
-          "provider": "razorpay",
-          "providerPaymentId": "pay_KCB1041CAP",
-          "amountPaise": 279800,
-          "status": "captured",
-          "createdAt": "2026-11-20T02:54:35.785Z"
-        }
-      ],
-      "totalAmount": 2798,
-      "totalPaise": 279800,
-      "createdAt": "2026-11-20T02:54:35.785Z",
-      "updatedAt": "2026-11-21T10:54:39.261Z"
-    },
-    {
-      "id": "ord_seed_2",
-      "orderNumber": "ORD-KCB-1042",
-      "customerId": "cust_seed_2",
-      "customerName": "Meera Nair",
-      "customerEmail": "meera.nair@example.in",
-      "phone": "+919845098211",
-      "address": "18 Indiranagar 100 Feet Road",
-      "city": "Bengaluru",
-      "state": "Karnataka",
-      "postalCode": "560038",
-      "status": "shipped",
-      "paymentMethod": "COD",
-      "razorpayOrderId": null,
-      "items": [
-        {
-          "productId": "prod_bhringraj_05",
-          "title": "Bhringraj & Black Sesame Root Hair Oil",
-          "sku": "KCB-HAR-005",
-          "price": 1299,
-          "unitPricePaise": 129900,
-          "quantity": 2,
-          "lineTotalPaise": 259800
-        }
-      ],
-      "payments": [],
-      "totalAmount": 2598,
-      "totalPaise": 259800,
-      "createdAt": "2026-11-20T16:54:35.785Z",
-      "updatedAt": "2026-11-20T16:54:35.785Z"
-    }
-  ],
+  "products": [],
+  "priceLogs": [],
+  "inventoryMovements": [],
+  "customers": [],
+  "orders": [],
   "connection": {
-    "storeName": "KCross India Beauty Store",
+    "storeName": "kcross india store",
     "tagline": "India Beauty Commerce",
-    "domain": "https://kcrossindiabeautystore.com",
+    "domain": "https://kcross-india-store.kcross-net.workers.dev",
     "backupBackendUrl": "",
     "currency": "INR",
     "apiKey": "kcb_live_84f9e2c1a7b34092d11e",
-    "webhookUrl": "https://kcrossindiabeautystore.com/api/webhooks/catalog-sync",
+    "webhookUrl": "https://kcross-india-store.kcross-net.workers.dev/api/orders/notify",
     "webhookEnabled": true,
     "autoSyncStorefront": true,
-    "lastSyncAt": "2026-11-23T05:55:47.925Z",
+    "lastSyncAt": "2026-12-07T05:54:27.664Z",
     "syncStatus": "connected"
   },
   "webhookLogs": [
+    {
+      "id": "wh_81eb7d66",
+      "event": "pricing.synced",
+      "payloadSummary": "Synced 5 active INR prices with https://kcross-india-store.kcross-net.workers.dev (HTTP 200)",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-12-07T05:54:27.664Z"
+    },
+    {
+      "id": "wh_ec09bdf0",
+      "event": "inventory.synced",
+      "payloadSummary": "Synced 5 in-stock SKUs (354 units) with https://kcross-india-store.kcross-net.workers.dev (HTTP 200)",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-12-07T05:54:25.096Z"
+    },
+    {
+      "id": "wh_9002a31e",
+      "event": "catalog.synced",
+      "payloadSummary": "Synced 5 active products & images with https://kcross-india-store.kcross-net.workers.dev (HTTP 200)",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-12-07T05:54:22.729Z"
+    },
+    {
+      "id": "wh_97fca31f",
+      "event": "website.verified",
+      "payloadSummary": "Verified live website https://kcross-india-store.kcross-net.workers.dev (HTTP 200 in 118ms)",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-12-07T05:43:23.613Z"
+    },
+    {
+      "id": "wh_70ac59af",
+      "event": "order.created",
+      "payloadSummary": "Order ORD-KCB-1043 (₹1899) linked to https://kcross-india-store.kcross-net.workers.dev",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-12-07T05:42:12.841Z"
+    },
+    {
+      "id": "wh_d80aecf2",
+      "event": "website.verified",
+      "payloadSummary": "Verified live website https://kcross-india-store.kcross-net.workers.dev (HTTP 200 in 87ms)",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-12-07T05:42:06.053Z"
+    },
+    {
+      "id": "wh_491fabac",
+      "event": "website.verified",
+      "payloadSummary": "Verified live website https://kcross-india-store.kcross-net.workers.dev (HTTP 200 in 78ms)",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-12-07T05:41:46.297Z"
+    },
+    {
+      "id": "wh_e053ef79",
+      "event": "website.verified",
+      "payloadSummary": "Verified live website https://kcross-india-store.kcross-net.workers.dev (HTTP 200 in 95ms)",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-12-07T05:40:41.997Z"
+    },
     {
       "id": "wh_5b18e6a5",
       "event": "order.shipped",

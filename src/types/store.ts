@@ -63,6 +63,11 @@ export interface CustomerRecord {
   name: string;
   email: string;
   phone: string | null;
+  address?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  sourceWebsite?: string;
   createdAt: string;
 }
 
@@ -90,6 +95,7 @@ export interface OrderRecord {
   paymentMethod: 'COD' | 'UPI' | 'RAZORPAY';
   razorpayOrderId: string | null;
   refundRequired?: boolean;
+  sourceWebsite?: string;
   items: Array<{
     productId: string;
     title: string;

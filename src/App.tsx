@@ -3,7 +3,6 @@ import {
   Boxes,
   ClipboardList,
   Globe,
-  Images,
   IndianRupee,
   Menu,
   Package,
@@ -24,11 +23,10 @@ import type {
 } from './utils/pricing';
 import { ProductsView } from './components/ProductsView';
 import { InventoryView } from './components/InventoryView';
-import { OrdersView } from './components/OrdersView';
-import { CustomersView } from './components/CustomersView';
+import { OrdersView, type CreateOrderInput } from './components/OrdersView';
+import { CustomersView, type CustomerFormInput } from './components/CustomersView';
 import { ProductEditorModal } from './components/ProductEditorModal';
 import { PriceControlView } from './components/PriceControlView';
-import { MediaLibraryView } from './components/MediaLibraryView';
 import { StoreConnectionView } from './components/StoreConnectionView';
 import { ShopifyingLogo } from './components/ShopifyingLogo';
 
@@ -38,7 +36,6 @@ type AdminTab =
   | 'orders'
   | 'customers'
   | 'pricing'
-  | 'media'
   | 'connection';
 
 const NAV_ITEMS: Array<{
@@ -51,7 +48,6 @@ const NAV_ITEMS: Array<{
   { id: 'orders', label: 'Orders', icon: ClipboardList },
   { id: 'customers', label: 'Customers', icon: Users },
   { id: 'pricing', label: 'Price Control', icon: IndianRupee },
-  { id: 'media', label: 'Media Library', icon: Images },
   { id: 'connection', label: 'Connected Website', icon: Globe },
 ];
 
@@ -64,8 +60,13 @@ export default function App() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [storefrontRefresh, setStorefrontRefresh] = useState(0);
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
+
+  const [focusOrderId, setFocusOrderId] = useState<string | null>(null);
+  const [focusCustomerId, setFocusCustomerId] = useState<string | null>(null);
+  const [focusCustomerEmail, setFocusCustomerEmail] = useState<string | null>(
+    null
+  );
 
   const loadBootstrap = useCallback(async () => {
     try {
@@ -131,10 +132,9 @@ export default function App() {
       throw new Error(json.error || 'Failed to save product.');
     }
     setData(json.db);
-    setStorefrontRefresh((n) => n + 1);
     showToast(
       existingId
-        ? `Saved "${json.product.title}" and synced to KCross India Beauty Store.`
+        ? `Saved "${json.product.title}" and synced to connected store.`
         : `Created "${json.product.title}" in catalog.`
     );
   };
@@ -159,7 +159,6 @@ export default function App() {
       throw new Error(json.error || 'Failed to update price.');
     }
     setData(json.db);
-    setStorefrontRefresh((n) => n + 1);
     showToast(`Updated price for ${product.sku} to ₹${nextPrice}.`);
   };
 
@@ -174,7 +173,6 @@ export default function App() {
     }
     setData(json.db);
     setSelectedIds((prev) => prev.filter((id) => id !== product.id));
-    setStorefrontRefresh((n) => n + 1);
     showToast(`Deleted "${product.title}" from catalog.`);
   };
 
@@ -198,7 +196,6 @@ export default function App() {
       throw new Error(json.error || 'Bulk price update failed.');
     }
     setData(json.db);
-    setStorefrontRefresh((n) => n + 1);
     return json.updatedCount as number;
   };
 
@@ -218,7 +215,6 @@ export default function App() {
       throw new Error(json.error || 'Failed to adjust stock.');
     }
     setData(json.db);
-    setStorefrontRefresh((n) => n + 1);
     showToast(
       `Adjusted ${json.product.sku} stock (${change > 0 ? `+${change}` : change}).`
     );
@@ -255,8 +251,52 @@ export default function App() {
       throw new Error(json.error || 'Failed to update order status.');
     }
     setData(json.db);
-    setStorefrontRefresh((n) => n + 1);
     showToast(`Order ${json.order.orderNumber} updated to ${status}.`);
+  };
+
+  const handleCreateOrder = async (payload: CreateOrderInput) => {
+    const res = await fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json.error || 'Failed to create order.');
+    }
+    setData(json.db);
+    showToast(`Created order ${json.order.orderNumber}.`);
+  };
+
+  const handleCreateCustomer = async (payload: CustomerFormInput) => {
+    const res = await fetch('/api/customers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json.error || 'Failed to create customer.');
+    }
+    setData(json.db);
+    showToast(`Added customer ${json.customer.name}.`);
+  };
+
+  const handleUpdateCustomer = async (
+    customerId: string,
+    patch: Partial<CustomerFormInput>
+  ) => {
+    const res = await fetch(`/api/customers/${customerId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json.error || 'Failed to update customer.');
+    }
+    setData(json.db);
+    showToast(`Updated customer ${json.customer.name}.`);
   };
 
   const handleSaveConnection = async (patch: Partial<StoreConnection>) => {
@@ -270,11 +310,48 @@ export default function App() {
       throw new Error(json.error || 'Failed to update connection.');
     }
     setData(json.db);
-    setStorefrontRefresh((n) => n + 1);
+  };
+
+  const handleVerifyConnection = async (domain?: string) => {
+    const res = await fetch('/api/connection/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ domain }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json.error || 'Could not reach connected website.');
+    }
+    setData(json.db);
+    return json;
+  };
+
+  const handleSyncWebsite = async (scope: 'products' | 'inventory' | 'pricing') => {
+    const res = await fetch('/api/connection/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scope }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json.error || `Failed to sync ${scope} with website.`);
+    }
+    setData(json.db);
+    const label =
+      scope === 'inventory'
+        ? `${json.inStockSkus} in-stock SKUs`
+        : scope === 'pricing'
+          ? `${json.activeProducts} INR prices`
+          : `${json.activeProducts} active products`;
+    showToast(`Synced ${label} with ${json.domain} (HTTP ${json.statusCode}).`);
   };
 
   const currentNavLabel =
     NAV_ITEMS.find((item) => item.id === activeTab)?.label || 'Products';
+
+  const connectedDomain =
+    data?.connection.domain || 'https://kcross-india-store.kcross-net.workers.dev';
+  const connectedStoreName = data?.connection.storeName || 'kcross india store';
 
   return (
     <div className="min-h-screen flex bg-[#FAF9F7] text-zinc-900">
@@ -330,10 +407,18 @@ export default function App() {
               ? 'Sync paused'
               : 'Connected · INR (₹)'}
           </div>
-          {data && data.orders.length > 0 && (
+          <a
+            href={connectedDomain}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block font-mono text-[11px] text-rose-900 hover:underline truncate"
+          >
+            {connectedDomain.replace(/^https?:\/\//, '')}
+          </a>
+          {data && (
             <div className="pt-1 font-mono tabular-nums text-zinc-700">
-              {data.orders.length}{' '}
-              {data.orders.length === 1 ? 'store order' : 'store orders'}
+              {data.products.length} products · {data.orders.length} orders ·{' '}
+              {data.customers.length} customers
             </div>
           )}
         </div>
@@ -416,7 +501,7 @@ export default function App() {
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
               <span className="text-stone-500 truncate hidden sm:inline">
-                {data?.connection.storeName || 'KCross India Beauty Store'}
+                {connectedStoreName}
               </span>
               <span className="text-stone-300 hidden sm:inline">/</span>
               <h1 className="font-semibold text-zinc-900 truncate">
@@ -483,6 +568,10 @@ export default function App() {
               {activeTab === 'products' && (
                 <ProductsView
                   products={data.products}
+                  connectedDomain={connectedDomain}
+                  storeName={connectedStoreName}
+                  syncStatus={data.connection.syncStatus}
+                  lastSyncAt={data.connection.lastSyncAt}
                   selectedIds={selectedIds}
                   onToggleSelect={handleToggleSelect}
                   onSelectAllVisible={handleSelectAllVisible}
@@ -490,6 +579,9 @@ export default function App() {
                   onInlinePriceSave={handleInlinePriceSave}
                   onDeleteProduct={handleDeleteProduct}
                   onOpenBulkPrice={() => setActiveTab('pricing')}
+                  onOpenInventory={() => setActiveTab('inventory')}
+                  onOpenConnectedWebsite={() => setActiveTab('connection')}
+                  onSyncWebsite={handleSyncWebsite}
                 />
               )}
 
@@ -497,15 +589,31 @@ export default function App() {
                 <InventoryView
                   products={data.products}
                   movements={data.inventoryMovements}
+                  connectedDomain={connectedDomain}
+                  syncStatus={data.connection.syncStatus}
                   onAdjustStock={handleAdjustStock}
                   onUpdateReorderLevel={handleUpdateReorderLevel}
+                  onSyncWebsite={handleSyncWebsite}
+                  onOpenProducts={() => setActiveTab('products')}
+                  onOpenPriceControl={() => setActiveTab('pricing')}
                 />
               )}
 
               {activeTab === 'orders' && (
                 <OrdersView
                   orders={data.orders}
+                  products={data.products}
+                  customers={data.customers}
+                  connectedDomain={connectedDomain}
+                  focusOrderId={focusOrderId}
+                  onClearFocusOrder={() => setFocusOrderId(null)}
                   onUpdateOrderStatus={handleUpdateOrderStatus}
+                  onCreateOrder={handleCreateOrder}
+                  onInspectCustomer={(custId, email) => {
+                    setFocusCustomerId(custId);
+                    setFocusCustomerEmail(email);
+                    setActiveTab('customers');
+                  }}
                 />
               )}
 
@@ -513,6 +621,19 @@ export default function App() {
                 <CustomersView
                   customers={data.customers}
                   orders={data.orders}
+                  connectedDomain={connectedDomain}
+                  focusCustomerId={focusCustomerId}
+                  focusCustomerEmail={focusCustomerEmail}
+                  onClearFocusCustomer={() => {
+                    setFocusCustomerId(null);
+                    setFocusCustomerEmail(null);
+                  }}
+                  onCreateCustomer={handleCreateCustomer}
+                  onUpdateCustomer={handleUpdateCustomer}
+                  onInspectOrder={(orderId) => {
+                    setFocusOrderId(orderId);
+                    setActiveTab('orders');
+                  }}
                 />
               )}
 
@@ -521,18 +642,21 @@ export default function App() {
                   products={data.products}
                   priceLogs={data.priceLogs}
                   preselectedIds={selectedIds}
+                  connectedDomain={connectedDomain}
+                  storeName={connectedStoreName}
+                  syncStatus={data.connection.syncStatus}
                   onApplyBulkPrice={handleBulkPriceApply}
+                  onSyncWebsite={handleSyncWebsite}
+                  onOpenProducts={() => setActiveTab('products')}
+                  onOpenInventory={() => setActiveTab('inventory')}
                 />
               )}
-
-              {activeTab === 'media' && <MediaLibraryView />}
 
               {activeTab === 'connection' && (
                 <StoreConnectionView
                   connection={data.connection}
-                  refreshTrigger={storefrontRefresh}
                   onSaveConnection={handleSaveConnection}
-                  onOrderCreated={loadBootstrap}
+                  onVerifyConnection={handleVerifyConnection}
                 />
               )}
             </>

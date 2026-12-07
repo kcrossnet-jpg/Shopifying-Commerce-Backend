@@ -1,10 +1,19 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowDownUp, Search, X } from 'lucide-react';
-import type { InventoryMovement, Product } from '../types/store';
+import {
+  ArrowDownUp,
+  ExternalLink,
+  Globe,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react';
+import type { InventoryMovement, Product, StoreConnection } from '../types/store';
 
 interface InventoryViewProps {
   products: Product[];
   movements: InventoryMovement[];
+  connectedDomain: string;
+  syncStatus: StoreConnection['syncStatus'];
   onAdjustStock: (
     productId: string,
     change: number,
@@ -12,6 +21,9 @@ interface InventoryViewProps {
     reference?: string
   ) => Promise<void>;
   onUpdateReorderLevel: (productId: string, reorderLevel: number) => Promise<void>;
+  onSyncWebsite: (scope: 'inventory') => Promise<void>;
+  onOpenProducts: () => void;
+  onOpenPriceControl: () => void;
 }
 
 const REASONS = [
@@ -25,8 +37,13 @@ const REASONS = [
 export const InventoryView: React.FC<InventoryViewProps> = ({
   products,
   movements,
+  connectedDomain,
+  syncStatus,
   onAdjustStock,
   onUpdateReorderLevel,
+  onSyncWebsite,
+  onOpenProducts,
+  onOpenPriceControl,
 }) => {
   const [search, setSearch] = useState('');
   const [lowStockOnly, setLowStockOnly] = useState(false);
@@ -37,6 +54,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [adjustReason, setAdjustReason] = useState('restock');
   const [adjustRef, setAdjustRef] = useState('');
   const [adjusting, setAdjusting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const summary = useMemo(() => {
@@ -45,11 +63,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       (p) => p.stock <= (p.reorderLevel ?? 10)
     ).length;
     const outOfStockCount = products.filter((p) => p.stock === 0).length;
+    const inStockActiveCount = products.filter(
+      (p) => p.status === 'active' && p.stock > 0
+    ).length;
     return {
       totalSkus: products.length,
       totalUnits,
       lowStockCount,
       outOfStockCount,
+      inStockActiveCount,
     };
   }, [products]);
 
@@ -137,8 +159,75 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     }
   };
 
+  const handleSyncStock = async () => {
+    setSyncing(true);
+    setError(null);
+    try {
+      await onSyncWebsite('inventory');
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to sync inventory with storefront.'
+      );
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
+      {/* Connected Website Link Bar */}
+      <div className="bg-white border border-stone-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 text-xs min-w-0">
+          <Globe className="w-4 h-4 text-red-600 shrink-0" />
+          <span className="font-medium text-zinc-800">Linked Storefront:</span>
+          <a
+            href={connectedDomain}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-mono text-rose-900 hover:underline truncate"
+          >
+            <span className="truncate">{connectedDomain}</span>
+            <ExternalLink className="w-3 h-3 shrink-0" />
+          </a>
+          <span className="text-stone-300 hidden sm:inline">·</span>
+          <span
+            className={`font-medium whitespace-nowrap ${
+              syncStatus === 'connected' ? 'text-emerald-700' : 'text-amber-700'
+            }`}
+          >
+            {syncStatus === 'connected'
+              ? `${summary.inStockActiveCount} SKUs live in stock`
+              : 'Sync paused'}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenProducts}
+            className="px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors whitespace-nowrap"
+          >
+            Products
+          </button>
+          <button
+            type="button"
+            onClick={onOpenPriceControl}
+            className="px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors whitespace-nowrap"
+          >
+            Price Control
+          </button>
+          <button
+            type="button"
+            disabled={syncing}
+            onClick={handleSyncStock}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+            <span>{syncing ? 'Syncing...' : 'Sync Stock to Website'}</span>
+          </button>
+        </div>
+      </div>
+
       {/* KPI Summary */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-stone-200 rounded-lg p-4">
@@ -171,7 +260,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           <div className="mt-1.5 text-2xl font-semibold text-zinc-900 tabular-nums">
             {movements.length}
           </div>
-          <div className="mt-1 text-xs text-stone-500">Logged ledger entries</div>
+          <div className="mt-1 text-xs text-stone-500">Synced ledger entries</div>
         </div>
       </div>
 
@@ -230,7 +319,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
         {filteredProducts.length === 0 ? (
           <div className="py-14 px-6 text-center text-sm text-stone-500">
-            No products match the current inventory filter.
+            {products.length === 0
+              ? 'No products in inventory yet. Add a product first to manage stock levels.'
+              : 'No products match the current inventory filter.'}
           </div>
         ) : (
           <div className="overflow-x-auto">
