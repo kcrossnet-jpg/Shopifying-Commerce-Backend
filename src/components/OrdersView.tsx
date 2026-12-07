@@ -5,6 +5,7 @@ import {
   Eye,
   Globe,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   X,
@@ -30,9 +31,15 @@ export interface CreateOrderInput {
   city?: string;
   state?: string;
   postalCode: string;
-  paymentMethod: 'COD' | 'UPI' | 'RAZORPAY';
+  paymentMethod: 'COD' | 'UPI' | 'ONLINE';
   sourceWebsite: string;
-  items: Array<{ productId: string; quantity: number }>;
+  items: Array<{
+    productId?: string;
+    title?: string;
+    sku?: string;
+    price?: number;
+    quantity: number;
+  }>;
 }
 
 interface OrdersViewProps {
@@ -40,10 +47,13 @@ interface OrdersViewProps {
   products: Product[];
   customers: CustomerRecord[];
   connectedDomain: string;
+  syncStatus?: 'connected' | 'paused';
   focusOrderId?: string | null;
   onClearFocusOrder?: () => void;
   onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
   onCreateOrder: (payload: CreateOrderInput) => Promise<void>;
+  onSyncWebsite?: (scope: 'orders') => Promise<void>;
+  onOpenConnectedWebsite?: () => void;
   onInspectCustomer?: (customerId: string | null, email: string | null) => void;
 }
 
@@ -76,16 +86,20 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   products,
   customers,
   connectedDomain,
+  syncStatus = 'connected',
   focusOrderId,
   onClearFocusOrder,
   onUpdateOrderStatus,
   onCreateOrder,
+  onSyncWebsite,
+  onOpenConnectedWebsite,
   onInspectCustomer,
 }) => {
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [search, setSearch] = useState('');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Create order modal state
@@ -98,8 +112,16 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const [city, setCity] = useState('');
   const [stateName, setStateName] = useState('');
   const [postalCode, setPostalCode] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'COD' | 'RAZORPAY'>('UPI');
-  const [lineItems, setLineItems] = useState<Array<{ productId: string; quantity: number }>>([]);
+  const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'COD' | 'ONLINE'>('UPI');
+  const [lineItems, setLineItems] = useState<
+    Array<{
+      productId?: string;
+      title?: string;
+      sku?: string;
+      price?: number;
+      quantity: number;
+    }>
+  >([]);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -166,7 +188,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     setLineItems(
       availableProducts.length > 0
         ? [{ productId: availableProducts[0].id, quantity: 1 }]
-        : []
+        : [{ title: '', sku: 'WEB-ITEM', price: 0, quantity: 1 }]
     );
     setCreateOpen(true);
   };
@@ -186,15 +208,25 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
   const orderDraftTotal = useMemo(() => {
     return lineItems.reduce((sum, line) => {
-      const prod = products.find((p) => p.id === line.productId);
-      return sum + (prod ? prod.price * line.quantity : 0);
+      if (line.productId) {
+        const prod = products.find((p) => p.id === line.productId);
+        return sum + (prod ? prod.price * line.quantity : 0);
+      }
+      return sum + (Number(line.price) || 0) * line.quantity;
     }, 0);
   }, [lineItems, products]);
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (lineItems.length === 0) {
-      setCreateError('Add at least one in-stock product.');
+      setCreateError('Add at least one product for the order.');
+      return;
+    }
+    const invalidCustom = lineItems.some(
+      (line) => !line.productId && (!line.title?.trim() || Number(line.price) < 0)
+    );
+    if (invalidCustom) {
+      setCreateError('Enter a product title and valid INR price.');
       return;
     }
     setCreating(true);
@@ -236,11 +268,26 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     }
   };
 
+  const handleSyncOrders = async () => {
+    if (!onSyncWebsite) return;
+    setSyncing(true);
+    setError(null);
+    try {
+      await onSyncWebsite('orders');
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not sync website orders.'
+      );
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Connected Website Link Bar */}
       <div className="bg-white border border-stone-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 text-xs min-w-0">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs min-w-0">
           <Globe className="w-4 h-4 text-red-600 shrink-0" />
           <span className="font-medium text-zinc-800">Linked Storefront:</span>
           <a
@@ -252,15 +299,49 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             <span className="truncate">{connectedDomain}</span>
             <ExternalLink className="w-3 h-3 shrink-0" />
           </a>
+          <span className="text-stone-300 hidden sm:inline">·</span>
+          <span
+            className={`font-medium whitespace-nowrap ${
+              syncStatus === 'connected' ? 'text-emerald-700' : 'text-amber-700'
+            }`}
+          >
+            {syncStatus === 'connected'
+              ? 'Receiving Orders & Customers'
+              : 'Sync paused'}
+          </span>
         </div>
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg transition-colors whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>New Order</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenConnectedWebsite && (
+            <button
+              type="button"
+              onClick={onOpenConnectedWebsite}
+              className="px-3 py-2 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors whitespace-nowrap"
+            >
+              Website Receiver
+            </button>
+          )}
+          {onSyncWebsite && (
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={handleSyncOrders}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`}
+              />
+              <span>{syncing ? 'Syncing...' : 'Sync Orders'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>New Order</span>
+          </button>
+        </div>
       </div>
 
       {/* KPI Strip */}
@@ -338,7 +419,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         {filteredOrders.length === 0 ? (
           <div className="py-14 px-6 text-center text-sm text-stone-500">
             {orders.length === 0
-              ? 'No orders yet.'
+              ? 'No orders yet. Every order placed on your connected website or created here will appear automatically.'
               : 'No orders match the selected filter.'}
           </div>
         ) : (
@@ -592,14 +673,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     value={paymentMethod}
                     onChange={(e) =>
                       setPaymentMethod(
-                        e.target.value as 'UPI' | 'COD' | 'RAZORPAY'
+                        e.target.value as 'UPI' | 'COD' | 'ONLINE'
                       )
                     }
                     className="h-9 px-2.5 text-xs font-medium bg-white border border-stone-200 rounded-lg"
                   >
                     <option value="UPI">UPI</option>
                     <option value="COD">COD</option>
-                    <option value="RAZORPAY">RAZORPAY</option>
+                    <option value="ONLINE">ONLINE</option>
                   </select>
                 </div>
               </div>
@@ -609,49 +690,85 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   <span className="text-xs font-semibold text-zinc-900">
                     Order Items
                   </span>
-                  {availableProducts.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setLineItems((prev) => [
-                          ...prev,
-                          { productId: availableProducts[0].id, quantity: 1 },
-                        ])
-                      }
-                      className="text-xs font-medium text-rose-900 hover:underline"
-                    >
-                      + Add Line Item
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLineItems((prev) => [
+                        ...prev,
+                        availableProducts.length > 0
+                          ? { productId: availableProducts[0].id, quantity: 1 }
+                          : { title: '', sku: 'WEB-ITEM', price: 0, quantity: 1 },
+                      ])
+                    }
+                    className="text-xs font-medium text-rose-900 hover:underline"
+                  >
+                    + Add Line Item
+                  </button>
                 </div>
 
-                {lineItems.length === 0 ? (
-                  <p className="py-3 text-xs text-stone-500">
-                    No in-stock products in your catalog yet. Add an active product with stock first.
-                  </p>
-                ) : (
-                  lineItems.map((line, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
-                    <select
-                      aria-label={`Product for line ${idx + 1}`}
-                      value={line.productId}
-                      onChange={(e) =>
-                        setLineItems((prev) =>
-                          prev.map((row, rIdx) =>
-                            rIdx === idx
-                              ? { ...row, productId: e.target.value }
-                              : row
+                {lineItems.map((line, idx) => (
+                  <div key={idx} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                    {line.productId ? (
+                      <select
+                        aria-label={`Product for line ${idx + 1}`}
+                        value={line.productId}
+                        onChange={(e) =>
+                          setLineItems((prev) =>
+                            prev.map((row, rIdx) =>
+                              rIdx === idx
+                                ? { ...row, productId: e.target.value }
+                                : row
+                            )
                           )
-                        )
-                      }
-                      className="flex-1 h-9 px-2.5 text-xs bg-white border border-stone-200 rounded-lg"
-                    >
-                      {availableProducts.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.title} ({formatINR(p.price)} · {p.stock} left)
-                        </option>
-                      ))}
-                    </select>
+                        }
+                        className="flex-1 h-9 px-2.5 text-xs bg-white border border-stone-200 rounded-lg"
+                      >
+                        {availableProducts.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.title} ({formatINR(p.price)} · {p.stock} left)
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <>
+                        <input
+                          type="text"
+                          required
+                          placeholder="Website product name"
+                          aria-label={`Website product name for line ${idx + 1}`}
+                          value={line.title || ''}
+                          onChange={(e) =>
+                            setLineItems((prev) =>
+                              prev.map((row, rIdx) =>
+                                rIdx === idx
+                                  ? { ...row, title: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                          className="flex-1 min-w-[180px] h-9 px-2.5 text-xs bg-white border border-stone-200 rounded-lg"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          step="1"
+                          required
+                          placeholder="Price (₹)"
+                          aria-label={`Price in INR for line ${idx + 1}`}
+                          value={line.price ?? ''}
+                          onChange={(e) =>
+                            setLineItems((prev) =>
+                              prev.map((row, rIdx) =>
+                                rIdx === idx
+                                  ? { ...row, price: Math.max(0, Number(e.target.value) || 0) }
+                                  : row
+                              )
+                            )
+                          }
+                          className="w-24 h-9 px-2 text-right text-xs font-mono tabular-nums border border-stone-200 rounded-lg"
+                        />
+                      </>
+                    )}
                     <input
                       type="number"
                       min={1}
@@ -689,8 +806,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       </button>
                     )}
                   </div>
-                ))
-                )}
+                ))}
 
                 <div className="pt-2 border-t border-stone-100 flex items-center justify-between text-xs font-semibold">
                   <span>Order Total</span>
@@ -773,7 +889,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   <div>
                     <div className="font-semibold">Refund Required</div>
                     <p className="mt-0.5 text-amber-800">
-                      This order was cancelled after payment capture. Stock has been restored; initiate a manual or Razorpay refund of{' '}
+                      This order was cancelled after payment capture. Stock has been restored; initiate a manual refund of{' '}
                       <span className="font-mono font-semibold">
                         {formatINR(selectedOrder.totalAmount)}
                       </span>
@@ -890,11 +1006,6 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   <span className="font-semibold text-zinc-900">
                     Payment Verification Ledger
                   </span>
-                  {selectedOrder.razorpayOrderId && (
-                    <span className="font-mono text-stone-500">
-                      RZP: {selectedOrder.razorpayOrderId}
-                    </span>
-                  )}
                 </div>
                 {selectedOrder.payments.length === 0 ? (
                   <p className="text-xs text-stone-500">

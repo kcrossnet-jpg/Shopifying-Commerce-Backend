@@ -92,8 +92,7 @@ export interface OrderRecord {
   state?: string;
   postalCode: string;
   status: OrderStatus;
-  paymentMethod: 'COD' | 'UPI' | 'RAZORPAY';
-  razorpayOrderId: string | null;
+  paymentMethod: 'COD' | 'UPI' | 'ONLINE';
   refundRequired?: boolean;
   sourceWebsite?: string;
   items: Array<{
@@ -144,6 +143,30 @@ export interface AdminUserRecord {
   createdAt: string;
 }
 
+export interface WebsiteAccountRecord {
+  uid: string;
+  customerId: string | null;
+  email: string;
+  displayName: string;
+  phoneNumber?: string;
+  provider: string;
+  sourceWebsite: string;
+  orderCount: number;
+  lastSyncedAt: string;
+}
+
+export interface SanitizedAuthStore {
+  admins: Array<{
+    id: string;
+    email: string;
+    name: string;
+    role: 'admin' | 'staff';
+    createdAt: string;
+  }>;
+  customerAuthCount: number;
+  websiteAccounts: WebsiteAccountRecord[];
+}
+
 export interface StoreBootstrapPayload {
   products: Product[];
   priceLogs: PriceChangeLog[];
@@ -153,5 +176,24 @@ export interface StoreBootstrapPayload {
   connection: StoreConnection;
   webhookLogs: WebhookEvent[];
   adminConfigured?: boolean;
-  razorpayConfigured?: boolean;
+}
+
+export interface DatabaseStatus {
+  engine: string;
+  framework: string;
+  storeFilePath: string;
+  authFilePath: string;
+  fileSizeBytes: number;
+  lastModifiedAt: string;
+  authFileSizeBytes: number;
+  authLastModifiedAt: string;
+  websiteAccountCount: number;
+  counts: {
+    products: number;
+    orders: number;
+    customers: number;
+    priceLogs: number;
+    inventoryMovements: number;
+    webhookLogs: number;
+  };
 }

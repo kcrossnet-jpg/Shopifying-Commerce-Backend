@@ -1,13 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   Globe,
+  LogOut,
   Monitor,
   RefreshCw,
   Smartphone,
+  UserCheck,
 } from 'lucide-react';
+import type { User } from 'firebase/auth';
 import type { StoreConnection } from '../types/store';
+import type { WebsiteFirebaseConfig } from '../utils/shopBackend';
 
 interface VerifyResult {
   reachable: boolean;
@@ -19,14 +25,34 @@ interface VerifyResult {
 
 interface StoreConnectionViewProps {
   connection: StoreConnection;
+  websiteFirebaseConfig: WebsiteFirebaseConfig | null;
+  websiteFirebaseError: string | null;
+  websiteUser: User | null;
+  websiteSyncing: boolean;
+  websiteSyncStatus: string | null;
   onSaveConnection: (patch: Partial<StoreConnection>) => Promise<void>;
   onVerifyConnection: (domain?: string) => Promise<VerifyResult>;
+  onDetectWebsiteFirebase: () => Promise<void>;
+  onWebsiteEmailSignIn: (email: string, password: string) => Promise<void>;
+  onWebsiteGoogleSignIn: () => Promise<void>;
+  onWebsiteSyncNow: () => Promise<void>;
+  onWebsiteSignOut: () => Promise<void>;
 }
 
 export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
   connection,
+  websiteFirebaseConfig,
+  websiteFirebaseError,
+  websiteUser,
+  websiteSyncing,
+  websiteSyncStatus,
   onSaveConnection,
   onVerifyConnection,
+  onDetectWebsiteFirebase,
+  onWebsiteEmailSignIn,
+  onWebsiteGoogleSignIn,
+  onWebsiteSyncNow,
+  onWebsiteSignOut,
 }) => {
   const [storeName, setStoreName] = useState(connection.storeName);
   const [tagline, setTagline] = useState(
@@ -44,6 +70,27 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
     'desktop'
   );
   const [frameKey, setFrameKey] = useState(0);
+  const [copiedEndpoint, setCopiedEndpoint] = useState(false);
+
+  const [accountEmail, setAccountEmail] = useState('');
+  const [accountPassword, setAccountPassword] = useState('');
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const receiverEndpoint =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/api/orders/notify`
+      : '/api/orders/notify';
+
+  const handleCopyReceiver = async () => {
+    try {
+      await navigator.clipboard.writeText(receiverEndpoint);
+      setCopiedEndpoint(true);
+      setTimeout(() => setCopiedEndpoint(false), 2000);
+    } catch {
+      // Clipboard blocked in restricted context
+    }
+  };
 
   useEffect(() => {
     setStoreName(connection.storeName);
@@ -113,6 +160,36 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
       setError(
         err instanceof Error ? err.message : 'Failed to change sync status.'
       );
+    }
+  };
+
+  const handleAccountEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthSubmitting(true);
+    try {
+      await onWebsiteEmailSignIn(accountEmail, accountPassword);
+      setAccountPassword('');
+    } catch (err) {
+      setAuthError(
+        err instanceof Error ? err.message : 'Failed to sign in with website account.'
+      );
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const handleAccountGoogle = async () => {
+    setAuthError(null);
+    setAuthSubmitting(true);
+    try {
+      await onWebsiteGoogleSignIn();
+    } catch (err) {
+      setAuthError(
+        err instanceof Error ? err.message : 'Google sign-in for website account failed.'
+      );
+    } finally {
+      setAuthSubmitting(false);
     }
   };
 
@@ -241,6 +318,34 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
           </div>
         )}
 
+        <div className="bg-stone-50 border border-stone-200 rounded-lg px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+          <div className="min-w-0">
+            <span className="font-medium text-zinc-800">
+              Website Orders &amp; Customers Receiver:
+            </span>{' '}
+            <code className="font-mono text-rose-900 break-all">
+              {receiverEndpoint}
+            </code>
+          </div>
+          <button
+            type="button"
+            onClick={handleCopyReceiver}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-100 rounded-md transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+          >
+            {copiedEndpoint ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-700" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy URL</span>
+              </>
+            )}
+          </button>
+        </div>
+
         <div className="pt-2 border-t border-stone-100 flex flex-wrap items-center justify-between gap-4">
           <label className="flex items-center gap-2.5 text-xs text-zinc-800 cursor-pointer">
             <input
@@ -285,6 +390,158 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
           </div>
         </div>
       </form>
+
+      {/* Website User Account & Live Order Sync */}
+      <section
+        aria-label="Website User Account Order Receiver"
+        className="bg-white border border-stone-200 rounded-lg p-6 space-y-4"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-lg bg-red-50/80 border border-red-100 flex items-center justify-center shrink-0">
+              <UserCheck className="w-4 h-4 text-red-600" />
+            </div>
+            <div>
+              <h3 className="text-base font-semibold text-zinc-900">
+                Website User Account Order Sync
+              </h3>
+              <p className="text-xs text-stone-500">
+                Sign in with your{' '}
+                <span className="font-mono text-zinc-700">
+                  {connection.domain.replace(/^https?:\/\//, '')}
+                </span>{' '}
+                account to receive all placed orders and customer details in real time
+              </p>
+            </div>
+          </div>
+
+          {websiteFirebaseConfig ? (
+            <span className="text-xs font-mono text-stone-500">
+              Project: {websiteFirebaseConfig.projectId}
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={onDetectWebsiteFirebase}
+              className="px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors"
+            >
+              Detect Website Auth
+            </button>
+          )}
+        </div>
+
+        {(authError || websiteFirebaseError) && (
+          <div
+            role="alert"
+            className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs font-medium text-red-800"
+          >
+            {authError || websiteFirebaseError}
+          </div>
+        )}
+
+        {websiteSyncStatus && (
+          <div
+            role="status"
+            className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-medium text-emerald-800 flex items-center gap-2"
+          >
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{websiteSyncStatus}</span>
+          </div>
+        )}
+
+        {websiteUser ? (
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-stone-50 border border-stone-200 rounded-lg p-4">
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-sm font-medium text-zinc-900 truncate">
+                {websiteUser.displayName || websiteUser.email || 'Connected Website Account'}
+              </div>
+              <div className="text-xs font-mono text-stone-500 truncate">
+                {websiteUser.email} · UID: {websiteUser.uid}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={websiteSyncing}
+                onClick={onWebsiteSyncNow}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${websiteSyncing ? 'animate-spin' : ''}`}
+                />
+                <span>{websiteSyncing ? 'Syncing...' : 'Sync Account Orders'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onWebsiteSignOut}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-100 rounded-lg transition-colors whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form
+            onSubmit={handleAccountEmailSubmit}
+            className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto_auto] gap-3 items-end"
+          >
+            <div>
+              <label
+                htmlFor="website-acct-email"
+                className="block text-xs font-medium text-zinc-800 mb-1.5"
+              >
+                Website Account Email
+              </label>
+              <input
+                id="website-acct-email"
+                type="email"
+                required
+                value={accountEmail}
+                onChange={(e) => setAccountEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="w-full h-10 px-3 text-sm bg-white border border-stone-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-900/20"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="website-acct-password"
+                className="block text-xs font-medium text-zinc-800 mb-1.5"
+              >
+                Password
+              </label>
+              <input
+                id="website-acct-password"
+                type="password"
+                required
+                value={accountPassword}
+                onChange={(e) => setAccountPassword(e.target.value)}
+                placeholder="Website account password"
+                className="w-full h-10 px-3 text-sm bg-white border border-stone-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-900/20"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={authSubmitting || !websiteFirebaseConfig}
+              className="h-10 px-4 text-xs font-medium text-white bg-zinc-900 hover:bg-rose-900 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
+            >
+              {authSubmitting ? 'Signing In...' : 'Connect Account'}
+            </button>
+
+            <button
+              type="button"
+              disabled={authSubmitting || !websiteFirebaseConfig}
+              onClick={handleAccountGoogle}
+              className="h-10 px-4 text-xs font-medium text-zinc-800 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
+            >
+              Continue with Google
+            </button>
+          </form>
+        )}
+      </section>
 
       {/* Embedded Live Storefront */}
       <section

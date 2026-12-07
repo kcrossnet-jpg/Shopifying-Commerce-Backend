@@ -4,6 +4,7 @@ import {
   Globe,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   User,
   X,
@@ -27,6 +28,7 @@ interface CustomersViewProps {
   customers: CustomerRecord[];
   orders: OrderRecord[];
   connectedDomain: string;
+  syncStatus?: 'connected' | 'paused';
   focusCustomerId?: string | null;
   focusCustomerEmail?: string | null;
   onClearFocusCustomer?: () => void;
@@ -35,6 +37,8 @@ interface CustomersViewProps {
     customerId: string,
     patch: Partial<CustomerFormInput>
   ) => Promise<void>;
+  onSyncWebsite?: (scope: 'customers') => Promise<void>;
+  onOpenConnectedWebsite?: () => void;
   onInspectOrder?: (orderId: string) => void;
 }
 
@@ -42,14 +46,19 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   customers,
   orders,
   connectedDomain,
+  syncStatus = 'connected',
   focusCustomerId,
   focusCustomerEmail,
   onClearFocusCustomer,
   onCreateCustomer,
   onUpdateCustomer,
+  onSyncWebsite,
+  onOpenConnectedWebsite,
   onInspectOrder,
 }) => {
   const [search, setSearch] = useState('');
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(
     null
   );
@@ -189,11 +198,26 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     }
   };
 
+  const handleSyncCustomers = async () => {
+    if (!onSyncWebsite) return;
+    setSyncing(true);
+    setSyncError(null);
+    try {
+      await onSyncWebsite('customers');
+    } catch (err) {
+      setSyncError(
+        err instanceof Error ? err.message : 'Failed to sync customers.'
+      );
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Connected Website Link Bar */}
       <div className="bg-white border border-stone-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 text-xs min-w-0">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs min-w-0">
           <Globe className="w-4 h-4 text-red-600 shrink-0" />
           <span className="font-medium text-zinc-800">Linked Storefront:</span>
           <a
@@ -205,16 +229,59 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
             <span className="truncate">{connectedDomain}</span>
             <ExternalLink className="w-3 h-3 shrink-0" />
           </a>
+          <span className="text-stone-300 hidden sm:inline">·</span>
+          <span
+            className={`font-medium whitespace-nowrap ${
+              syncStatus === 'connected' ? 'text-emerald-700' : 'text-amber-700'
+            }`}
+          >
+            {syncStatus === 'connected'
+              ? 'Receiving Website Buyers'
+              : 'Sync paused'}
+          </span>
         </div>
-        <button
-          type="button"
-          onClick={() => openEditor(null)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg transition-colors whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Add Customer</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenConnectedWebsite && (
+            <button
+              type="button"
+              onClick={onOpenConnectedWebsite}
+              className="px-3 py-2 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors whitespace-nowrap"
+            >
+              Website Receiver
+            </button>
+          )}
+          {onSyncWebsite && (
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={handleSyncCustomers}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`}
+              />
+              <span>{syncing ? 'Syncing...' : 'Sync Customers'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => openEditor(null)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Customer</span>
+          </button>
+        </div>
       </div>
+
+      {syncError && (
+        <div
+          role="alert"
+          className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs font-medium text-red-800"
+        >
+          {syncError}
+        </div>
+      )}
 
       <div className="bg-white border border-stone-200 rounded-lg">
         <div className="p-4 border-b border-stone-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -246,7 +313,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
         {enriched.length === 0 ? (
           <div className="py-14 px-6 text-center text-sm text-stone-500">
             {customers.length === 0
-              ? 'No customers yet. Click Add Customer or sync buyers from your connected website.'
+              ? 'No customers yet. Every buyer from connected website orders or added here will appear automatically.'
               : 'No customers match your search.'}
           </div>
         ) : (
@@ -271,8 +338,17 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                   >
                     <td className="py-3 pl-4 pr-3 whitespace-nowrap">
                       <div className="font-medium text-zinc-900">{cust.name}</div>
-                      {cust.city && (
-                        <div className="text-xs text-stone-500">{cust.city}</div>
+                      {(cust.city || cust.sourceWebsite) && (
+                        <div className="text-xs text-stone-500">
+                          {[
+                            cust.city,
+                            cust.sourceWebsite
+                              ? cust.sourceWebsite.replace(/^https?:\/\//, '')
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
                       )}
                     </td>
                     <td className="py-3 px-3 text-xs text-stone-700 whitespace-nowrap">

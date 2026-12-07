@@ -13,9 +13,11 @@ import type {
   PriceChangeLog,
   Product,
   ProductImage,
+  SanitizedAuthStore,
   StoreBootstrapPayload,
   StoreConnection,
   WebhookEvent,
+  WebsiteAccountRecord,
 } from './src/types/store';
 import {
   applyBulkPriceRule,
@@ -27,10 +29,18 @@ import {
 } from './src/utils/pricing';
 import {
   canTransitionOrderStatus,
+  extractPublicFirebaseConfigFromBundle,
   generateSqlBackupDump,
   inrToPaise,
+  normalizeWebsiteOrderPayload,
   validateBackupPayload,
+  type WebsiteFirebaseConfig,
 } from './src/utils/shopBackend';
+
+const websiteFirebaseCache = new Map<
+  string,
+  { config: WebsiteFirebaseConfig; fetchedAt: number }
+>();
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -48,6 +58,7 @@ function getJwtSecret(): string {
 interface AuthStore {
   admins: AdminUserRecord[];
   customerHashes: Record<string, string>;
+  websiteAccounts: WebsiteAccountRecord[];
 }
 
 function ensureDirectories() {
@@ -62,11 +73,19 @@ function ensureDirectories() {
 function readAuthStore(): AuthStore {
   ensureDirectories();
   if (!fs.existsSync(AUTH_DB_FILE)) {
-    const initial: AuthStore = { admins: [], customerHashes: {} };
+    const initial: AuthStore = { admins: [], customerHashes: {}, websiteAccounts: [] };
     fs.writeFileSync(AUTH_DB_FILE, JSON.stringify(initial, null, 2), 'utf-8');
     return initial;
   }
-  return JSON.parse(fs.readFileSync(AUTH_DB_FILE, 'utf-8')) as AuthStore;
+  const parsed = JSON.parse(fs.readFileSync(AUTH_DB_FILE, 'utf-8')) as Partial<AuthStore>;
+  return {
+    admins: Array.isArray(parsed.admins) ? parsed.admins : [],
+    customerHashes:
+      parsed.customerHashes && typeof parsed.customerHashes === 'object'
+        ? parsed.customerHashes
+        : {},
+    websiteAccounts: Array.isArray(parsed.websiteAccounts) ? parsed.websiteAccounts : [],
+  };
 }
 
 function writeAuthStore(authStore: AuthStore) {
@@ -74,6 +93,36 @@ function writeAuthStore(authStore: AuthStore) {
   const tmpFile = `${AUTH_DB_FILE}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(authStore, null, 2), 'utf-8');
   fs.renameSync(tmpFile, AUTH_DB_FILE);
+}
+
+function sanitizeAuthStore(auth: AuthStore): SanitizedAuthStore {
+  return {
+    admins: auth.admins.map((a) => ({
+      id: a.id,
+      email: a.email,
+      name: a.name,
+      role: a.role,
+      createdAt: a.createdAt,
+    })),
+    customerAuthCount: Object.keys(auth.customerHashes).length,
+    websiteAccounts: auth.websiteAccounts,
+  };
+}
+
+function upsertWebsiteAuthAccount(auth: AuthStore, entry: WebsiteAccountRecord) {
+  const idx = auth.websiteAccounts.findIndex(
+    (a) =>
+      a.uid === entry.uid ||
+      (entry.email && a.email.toLowerCase() === entry.email.toLowerCase())
+  );
+  if (idx >= 0) {
+    auth.websiteAccounts[idx] = {
+      ...auth.websiteAccounts[idx],
+      ...entry,
+    };
+  } else {
+    auth.websiteAccounts.unshift(entry);
+  }
 }
 
 function hashPassword(password: string): string {
@@ -121,33 +170,6 @@ function verifyJwt(token: string): Record<string, unknown> | null {
   };
   if (decoded.exp && decoded.exp < Math.floor(Date.now() / 1000)) return null;
   return decoded;
-}
-
-function safeEqualHex(a: string, b: string): boolean {
-  const ba = Buffer.from(a || '');
-  const bb = Buffer.from(b || '');
-  return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
-}
-
-function verifyRazorpayPaymentSignature(
-  orderId: string,
-  paymentId: string,
-  signature: string
-): boolean {
-  const secret = process.env.RAZORPAY_KEY_SECRET;
-  if (!secret) return false;
-  const expected = crypto
-    .createHmac('sha256', secret)
-    .update(`${orderId}|${paymentId}`)
-    .digest('hex');
-  return safeEqualHex(expected, signature);
-}
-
-function verifyRazorpayWebhookSignature(rawBody: Buffer, signature: string | undefined): boolean {
-  const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
-  if (!secret || !signature) return false;
-  const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
-  return safeEqualHex(expected, signature);
 }
 
 function isAllowedOutboundUrl(rawUrl: string): boolean {
@@ -247,9 +269,12 @@ function hydrateLegacyDb(raw: StoreBootstrapPayload): StoreBootstrapPayload {
     .map((o) => ({
     ...o,
     status: o.status || 'paid',
+    paymentMethod:
+      String(o.paymentMethod) === 'RAZORPAY'
+        ? ('ONLINE' as const)
+        : o.paymentMethod,
     customerId: o.customerId ?? null,
     customerEmail: o.customerEmail ?? null,
-    razorpayOrderId: o.razorpayOrderId ?? null,
     payments: Array.isArray(o.payments) ? o.payments : [],
     totalPaise: typeof o.totalPaise === 'number' ? o.totalPaise : inrToPaise(o.totalAmount),
     updatedAt: o.updatedAt || o.createdAt,
@@ -339,9 +364,6 @@ function enrichBootstrap(db: StoreBootstrapPayload): StoreBootstrapPayload {
   return {
     ...db,
     adminConfigured: auth.admins.length > 0,
-    razorpayConfigured: Boolean(
-      process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET
-    ),
   };
 }
 
@@ -378,40 +400,234 @@ function normalizeImages(images: ProductImage[]): ProductImage[] {
   }));
 }
 
-function markOrderPaidInDb(
+function upsertCustomerRecord(
   db: StoreBootstrapPayload,
-  razorpayOrderId: string,
-  paymentId: string,
-  amountPaise: number | null,
-  status = 'captured'
-): OrderRecord | null {
-  const order = db.orders.find(
-    (o) => o.razorpayOrderId === razorpayOrderId || o.id === razorpayOrderId
+  input: {
+    name: string;
+    email: string;
+    phone?: string | null;
+    address?: string;
+    city?: string;
+    state?: string;
+    postalCode?: string;
+    sourceWebsite: string;
+    createdAt?: string;
+  }
+): CustomerRecord {
+  const normalizedEmail = input.email.trim().toLowerCase();
+  let customer = db.customers.find(
+    (c) => c.email.toLowerCase() === normalizedEmail
   );
-  if (!order) return null;
+  if (!customer && input.phone && input.phone !== '—') {
+    customer = db.customers.find((c) => c.phone === input.phone?.trim());
+  }
 
-  const alreadyLogged = order.payments.some(
-    (p) => p.providerPaymentId === paymentId
+  if (!customer) {
+    customer = {
+      id: `cust_${crypto.randomUUID().slice(0, 8)}`,
+      name: input.name.trim(),
+      email: normalizedEmail,
+      phone: input.phone?.trim() || null,
+      address: input.address?.trim() || undefined,
+      city: input.city?.trim() || undefined,
+      state: input.state?.trim() || undefined,
+      postalCode: input.postalCode?.trim() || undefined,
+      sourceWebsite: input.sourceWebsite,
+      createdAt: input.createdAt || new Date().toISOString(),
+    };
+    db.customers.unshift(customer);
+  } else {
+    if (input.name.trim() && customer.name === 'Website Customer') {
+      customer.name = input.name.trim();
+    }
+    if (input.phone && input.phone !== '—') {
+      customer.phone = input.phone.trim();
+    }
+    if (input.address && input.address !== 'Online Website Order') {
+      customer.address = input.address.trim();
+    }
+    if (input.city) customer.city = input.city.trim();
+    if (input.state) customer.state = input.state.trim();
+    if (input.postalCode && input.postalCode !== '—') {
+      customer.postalCode = input.postalCode.trim();
+    }
+    customer.sourceWebsite = customer.sourceWebsite || input.sourceWebsite;
+  }
+
+  return customer;
+}
+
+function ingestWebsiteOrder(
+  db: StoreBootstrapPayload,
+  rawPayload: unknown
+):
+  | { ok: true; created: boolean; order: OrderRecord; customer: CustomerRecord }
+  | { ok: false; error: string } {
+  const normalized = normalizeWebsiteOrderPayload(
+    rawPayload,
+    db.connection.domain
   );
-  const amountMismatch = amountPaise !== null && amountPaise !== order.totalPaise;
+  if (!normalized.valid) {
+    return { ok: false, error: normalized.error };
+  }
 
-  if (!alreadyLogged) {
-    order.payments.push({
+  const data = normalized.data;
+  const now = new Date().toISOString();
+  const createdAt = data.placedAt || now;
+
+  const customer = upsertCustomerRecord(db, {
+    name: data.customerName,
+    email: data.customerEmail,
+    phone: data.phone,
+    address: data.address,
+    city: data.city,
+    state: data.state,
+    postalCode: data.postalCode,
+    sourceWebsite: data.sourceWebsite,
+    createdAt,
+  });
+
+  const existing = data.orderNumber
+    ? db.orders.find(
+        (o) => o.orderNumber.toLowerCase() === data.orderNumber!.toLowerCase()
+      )
+    : undefined;
+
+  if (existing) {
+    let changed = false;
+    if (existing.status !== data.status) {
+      existing.status = data.status;
+      changed = true;
+    }
+    if (
+      data.paymentRef &&
+      !existing.payments.some((p) => p.providerPaymentId === data.paymentRef)
+    ) {
+      existing.payments.push({
+        id: `pay_${crypto.randomUUID().slice(0, 8)}`,
+        provider: data.paymentMethod.toLowerCase(),
+        providerPaymentId: data.paymentRef,
+        amountPaise: existing.totalPaise,
+        status: 'captured',
+        createdAt: now,
+      });
+      changed = true;
+    }
+    if (changed) {
+      existing.updatedAt = now;
+      recordWebhookEvent(
+        db,
+        'website.order.updated',
+        `Updated website order ${existing.orderNumber} (${existing.status}) from ${data.sourceWebsite}`
+      );
+    }
+    return { ok: true, created: false, order: existing, customer };
+  }
+
+  const orderNumber =
+    data.orderNumber || `ORD-KCB-${1041 + db.orders.length}`;
+  let computedTotal = 0;
+  const orderItems: OrderRecord['items'] = [];
+
+  for (const line of data.items) {
+    const matched = db.products.find(
+      (p) =>
+        (line.productId && p.id === line.productId) ||
+        (line.sku && p.sku.toLowerCase() === line.sku.toLowerCase()) ||
+        p.title.toLowerCase() === line.title.toLowerCase()
+    );
+
+    const unitPrice = line.price > 0 ? line.price : matched?.price ?? 0;
+    const unitPricePaise = inrToPaise(unitPrice);
+    const lineTotalPaise = unitPricePaise * line.quantity;
+    computedTotal += unitPrice * line.quantity;
+
+    if (matched) {
+      const deducted = Math.min(matched.stock, line.quantity);
+      if (deducted > 0) {
+        matched.stock -= deducted;
+        matched.updatedAt = now;
+        db.inventoryMovements.unshift({
+          id: `mov_${crypto.randomUUID().slice(0, 8)}`,
+          productId: matched.id,
+          sku: matched.sku,
+          productTitle: matched.title,
+          change: -deducted,
+          reason: 'sale',
+          reference: orderNumber,
+          createdAt: now,
+        });
+      }
+    }
+
+    orderItems.push({
+      productId: matched?.id || line.productId || `web_${slugifyHandle(line.title) || 'item'}`,
+      title: matched?.title || line.title,
+      sku: matched?.sku || line.sku || 'WEB-ITEM',
+      price: unitPrice,
+      unitPricePaise,
+      quantity: line.quantity,
+      lineTotalPaise,
+    });
+  }
+  db.inventoryMovements = db.inventoryMovements.slice(0, 200);
+
+  const totalAmount =
+    data.totalAmount !== undefined && data.totalAmount > 0
+      ? data.totalAmount
+      : Math.round(computedTotal * 100) / 100;
+  const totalPaise = inrToPaise(totalAmount);
+
+  const payments: OrderRecord['payments'] = [];
+  if (data.paymentRef) {
+    payments.push({
       id: `pay_${crypto.randomUUID().slice(0, 8)}`,
-      provider: 'razorpay',
-      providerPaymentId: paymentId,
-      amountPaise: amountPaise ?? order.totalPaise,
-      status: amountMismatch ? 'amount_mismatch' : status,
-      createdAt: new Date().toISOString(),
+      provider: data.paymentMethod.toLowerCase(),
+      providerPaymentId: data.paymentRef,
+      amountPaise: totalPaise,
+      status: 'captured',
+      createdAt: now,
+    });
+  } else if (data.status === 'paid' && data.paymentMethod !== 'COD') {
+    payments.push({
+      id: `pay_${crypto.randomUUID().slice(0, 8)}`,
+      provider: data.paymentMethod.toLowerCase(),
+      providerPaymentId: `${data.paymentMethod.toLowerCase()}_${crypto.randomUUID().slice(0, 8)}`,
+      amountPaise: totalPaise,
+      status: 'captured',
+      createdAt: now,
     });
   }
 
-  if (!amountMismatch && order.status === 'pending_payment') {
-    order.status = 'paid';
-    order.updatedAt = new Date().toISOString();
-  }
+  const order: OrderRecord = {
+    id: `ord_${crypto.randomUUID().slice(0, 8)}`,
+    orderNumber,
+    customerId: customer.id,
+    customerName: customer.name,
+    customerEmail: customer.email,
+    phone: data.phone,
+    address: data.address,
+    city: data.city,
+    state: data.state,
+    postalCode: data.postalCode,
+    status: data.status,
+    paymentMethod: data.paymentMethod,
+    sourceWebsite: data.sourceWebsite,
+    items: orderItems,
+    payments,
+    totalAmount,
+    totalPaise,
+    createdAt,
+    updatedAt: now,
+  };
 
-  return order;
+  db.orders.unshift(order);
+  recordWebhookEvent(
+    db,
+    'website.order.received',
+    `Received order ${order.orderNumber} (₹${order.totalAmount}) & customer ${customer.name} from ${data.sourceWebsite}`
+  );
+  return { ok: true, created: true, order, customer };
 }
 
 interface AuthRequest extends Request {
@@ -448,74 +664,33 @@ async function startServer() {
   const app = express();
   app.disable('x-powered-by');
 
-  // Razorpay webhooks require raw body BEFORE express.json()
-  app.post(
-    '/api/webhooks/razorpay',
-    express.raw({ type: 'application/json', limit: '512kb' }),
-    (req, res) => {
-      const signature = req.get('X-Razorpay-Signature');
-      const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
-      if (!verifyRazorpayWebhookSignature(rawBody, signature)) {
-        res.status(400).json({ error: 'Invalid Razorpay signature' });
-        return;
-      }
-
-      const event = JSON.parse(rawBody.toString('utf8')) as {
-        event?: string;
-        payload?: {
-          payment?: {
-            entity?: {
-              id: string;
-              order_id: string;
-              amount: number;
-              status: string;
-            };
-          };
-        };
-      };
-
-      if (event.event === 'payment.captured' || event.event === 'order.paid') {
-        const payment = event.payload?.payment?.entity;
-        if (payment) {
-          const db = readDb();
-          const updated = markOrderPaidInDb(
-            db,
-            payment.order_id,
-            payment.id,
-            payment.amount,
-            payment.status
-          );
-          if (updated) {
-            recordWebhookEvent(
-              db,
-              `razorpay.${event.event}`,
-              `Verified Razorpay payment ${payment.id} for ${updated.orderNumber}`
-            );
-            writeDb(db);
-          }
-        }
-      }
-
-      res.json({ received: true });
-    }
-  );
-
   app.use(express.json({ limit: '20mb' }));
 
   app.use('/uploads', express.static(UPLOADS_DIR));
   app.use('/src/assets/images', express.static(GENERATED_IMAGES_DIR));
 
-  // Public CORS ONLY for unauthenticated storefront & catalog routes
-  app.use(['/api/storefront', '/api/catalog'], (req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Storefront-Key');
-    if (req.method === 'OPTIONS') {
-      res.status(204).end();
-      return;
+  // Public CORS for unauthenticated storefront, catalog, and inbound website receiver routes
+  app.use(
+    [
+      '/api/storefront',
+      '/api/catalog',
+      '/api/orders/notify',
+      '/api/webhooks/website-order',
+    ],
+    (req, res, next) => {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, X-Storefront-Key, X-KCross-Store-Key'
+      );
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+      next();
     }
-    next();
-  });
+  );
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'shopifying-kcross-backend' });
@@ -1156,7 +1331,7 @@ async function startServer() {
     if (nextStatus === 'paid' && order.payments.length === 0) {
       order.payments.push({
         id: `pay_${crypto.randomUUID().slice(0, 8)}`,
-        provider: order.paymentMethod === 'RAZORPAY' ? 'razorpay' : order.paymentMethod.toLowerCase(),
+        provider: order.paymentMethod.toLowerCase(),
         providerPaymentId: `pay_manual_${crypto.randomUUID().slice(0, 8)}`,
         amountPaise: order.totalPaise,
         status: 'captured',
@@ -1198,10 +1373,16 @@ async function startServer() {
       city?: string;
       state?: string;
       postalCode?: string;
-      paymentMethod?: 'COD' | 'UPI' | 'RAZORPAY';
+      paymentMethod?: 'COD' | 'UPI' | 'ONLINE';
       status?: OrderStatus;
       sourceWebsite?: string;
-      items?: Array<{ productId: string; quantity: number }>;
+      items?: Array<{
+        productId?: string;
+        title?: string;
+        sku?: string;
+        price?: number;
+        quantity: number;
+      }>;
     };
 
     if (!customerName?.trim() || !phone?.trim() || !address?.trim() || !postalCode?.trim()) {
@@ -1209,7 +1390,7 @@ async function startServer() {
       return;
     }
     if (!Array.isArray(items) || items.length === 0) {
-      res.status(400).json({ error: 'Select at least one product for the order.' });
+      res.status(400).json({ error: 'Select or enter at least one product for the order.' });
       return;
     }
 
@@ -1219,45 +1400,57 @@ async function startServer() {
     let totalAmount = 0;
     const orderItems: OrderRecord['items'] = [];
 
-    const qtyByProduct = new Map<string, number>();
     for (const item of items) {
       const qty = Math.max(1, Math.floor(Number(item.quantity) || 1));
-      qtyByProduct.set(item.productId, (qtyByProduct.get(item.productId) || 0) + qty);
-    }
+      const product = item.productId
+        ? db.products.find((p) => p.id === item.productId)
+        : undefined;
 
-    for (const [productId, qty] of qtyByProduct.entries()) {
-      const product = db.products.find((p) => p.id === productId);
-      if (!product) {
+      if (product) {
+        if (product.stock < qty) {
+          res.status(409).json({ error: `Insufficient stock for ${product.title}.` });
+          return;
+        }
+        product.stock -= qty;
+        product.updatedAt = now;
+        const unitPricePaise = inrToPaise(product.price);
+        totalAmount += product.price * qty;
+        orderItems.push({
+          productId: product.id,
+          title: product.title,
+          sku: product.sku,
+          price: product.price,
+          unitPricePaise,
+          quantity: qty,
+          lineTotalPaise: unitPricePaise * qty,
+        });
+        db.inventoryMovements.unshift({
+          id: `mov_${crypto.randomUUID().slice(0, 8)}`,
+          productId: product.id,
+          sku: product.sku,
+          productTitle: product.title,
+          change: -qty,
+          reason: 'sale',
+          reference: orderNumber,
+          createdAt: now,
+        });
+      } else if (item.title?.trim() && Number(item.price) >= 0) {
+        const unitPrice = Number(item.price) || 0;
+        const unitPricePaise = inrToPaise(unitPrice);
+        totalAmount += unitPrice * qty;
+        orderItems.push({
+          productId: `web_${slugifyHandle(item.title) || 'item'}`,
+          title: item.title.trim(),
+          sku: item.sku?.trim().toUpperCase() || 'WEB-ITEM',
+          price: unitPrice,
+          unitPricePaise,
+          quantity: qty,
+          lineTotalPaise: unitPricePaise * qty,
+        });
+      } else {
         res.status(400).json({ error: 'Selected product not found in catalog.' });
         return;
       }
-      if (product.stock < qty) {
-        res.status(409).json({ error: `Insufficient stock for ${product.title}.` });
-        return;
-      }
-      product.stock -= qty;
-      product.updatedAt = now;
-      const unitPricePaise = inrToPaise(product.price);
-      totalAmount += product.price * qty;
-      orderItems.push({
-        productId: product.id,
-        title: product.title,
-        sku: product.sku,
-        price: product.price,
-        unitPricePaise,
-        quantity: qty,
-        lineTotalPaise: unitPricePaise * qty,
-      });
-      db.inventoryMovements.unshift({
-        id: `mov_${crypto.randomUUID().slice(0, 8)}`,
-        productId: product.id,
-        sku: product.sku,
-        productTitle: product.title,
-        change: -qty,
-        reason: 'sale',
-        reference: orderNumber,
-        createdAt: now,
-      });
     }
     db.inventoryMovements = db.inventoryMovements.slice(0, 200);
 
@@ -1292,11 +1485,11 @@ async function startServer() {
 
     const totalPaise = inrToPaise(totalAmount);
     const chosenMethod: OrderRecord['paymentMethod'] =
-      paymentMethod === 'RAZORPAY' ? 'RAZORPAY' : paymentMethod === 'UPI' ? 'UPI' : 'COD';
+      paymentMethod === 'ONLINE' ? 'ONLINE' : paymentMethod === 'UPI' ? 'UPI' : 'COD';
     const initialStatus: OrderStatus =
       requestedStatus && ['pending_payment', 'paid', 'shipped', 'delivered'].includes(requestedStatus)
         ? requestedStatus
-        : chosenMethod === 'RAZORPAY'
+        : chosenMethod === 'ONLINE'
           ? 'pending_payment'
           : 'paid';
 
@@ -1313,7 +1506,6 @@ async function startServer() {
       postalCode: postalCode.trim(),
       status: initialStatus,
       paymentMethod: chosenMethod,
-      razorpayOrderId: null,
       sourceWebsite: linkedWebsite,
       items: orderItems,
       payments:
@@ -1343,6 +1535,85 @@ async function startServer() {
     );
     writeDb(db);
     res.status(201).json({ order, db: enrichBootstrap(db) });
+  });
+
+  // --- Inbound Website Order & Customer Receiver Routes ---
+  app.post('/api/orders/notify', (req, res) => {
+    const db = readDb();
+    const result = ingestWebsiteOrder(db, req.body);
+    if (!result.ok) {
+      res.status(400).json({ ok: false, error: result.error });
+      return;
+    }
+    writeDb(db);
+    res.status(result.created ? 201 : 200).json({
+      ok: true,
+      notification: {
+        id: `notif_${result.order.id}`,
+        orderNumber: result.order.orderNumber,
+        status: result.order.status,
+        recipientEmail: result.customer.email,
+        sentAt: new Date().toISOString(),
+      },
+      order: result.order,
+      customer: result.customer,
+      db: enrichBootstrap(db),
+    });
+  });
+
+  app.post('/api/webhooks/website-order', (req, res) => {
+    const db = readDb();
+    const result = ingestWebsiteOrder(db, req.body);
+    if (!result.ok) {
+      res.status(400).json({ received: false, error: result.error });
+      return;
+    }
+    writeDb(db);
+    res.status(result.created ? 201 : 200).json({
+      received: true,
+      created: result.created,
+      order: result.order,
+      customer: result.customer,
+      db: enrichBootstrap(db),
+    });
+  });
+
+  app.post('/api/storefront/customers', (req, res) => {
+    const {
+      name,
+      email,
+      phone,
+      address,
+      city,
+      state,
+      postalCode,
+      pinCode,
+      sourceWebsite,
+    } = req.body as Partial<CustomerRecord> & { pinCode?: string };
+
+    if (!name?.trim() || !email?.trim() || !email.includes('@')) {
+      res.status(400).json({ error: 'Customer name and valid email are required.' });
+      return;
+    }
+
+    const db = readDb();
+    const customer = upsertCustomerRecord(db, {
+      name,
+      email,
+      phone,
+      address,
+      city,
+      state,
+      postalCode: postalCode || pinCode,
+      sourceWebsite: sourceWebsite?.trim() || db.connection.domain,
+    });
+    recordWebhookEvent(
+      db,
+      'website.customer.received',
+      `Captured website customer ${customer.name} (${customer.email}) from ${customer.sourceWebsite}`
+    );
+    writeDb(db);
+    res.status(201).json({ ok: true, customer, db: enrichBootstrap(db) });
   });
 
   // --- Customers Directory ---
@@ -1417,11 +1688,69 @@ async function startServer() {
     res.json({ customer, db: enrichBootstrap(db) });
   });
 
-  // --- Connected Backup Export & Restore ---
+  // --- JSON File Database Status & Export / Restore ---
+  app.get('/api/database/status', (_req, res) => {
+    const db = readDb();
+    const auth = readAuthStore();
+    let fileSizeBytes = 0;
+    let lastModifiedAt = new Date().toISOString();
+    let authFileSizeBytes = 0;
+    let authLastModifiedAt = new Date().toISOString();
+    try {
+      const stats = fs.statSync(DB_FILE);
+      fileSizeBytes = stats.size;
+      lastModifiedAt = stats.mtime.toISOString();
+    } catch {
+      // File created on readDb
+    }
+    try {
+      const authStats = fs.statSync(AUTH_DB_FILE);
+      authFileSizeBytes = authStats.size;
+      authLastModifiedAt = authStats.mtime.toISOString();
+    } catch {
+      // File created on readAuthStore
+    }
+    res.json({
+      engine: 'JSON File Store',
+      framework: 'Vite + React + Express',
+      storeFilePath: 'data/store-db.json',
+      authFilePath: 'data/auth-db.json',
+      fileSizeBytes,
+      lastModifiedAt,
+      authFileSizeBytes,
+      authLastModifiedAt,
+      websiteAccountCount: auth.websiteAccounts.length,
+      counts: {
+        products: db.products.length,
+        orders: db.orders.length,
+        customers: db.customers.length,
+        priceLogs: db.priceLogs.length,
+        inventoryMovements: db.inventoryMovements.length,
+        webhookLogs: db.webhookLogs.length,
+      },
+    });
+  });
+
+  app.get('/api/database/auth', (_req, res) => {
+    const auth = readAuthStore();
+    res.json(sanitizeAuthStore(auth));
+  });
+
   app.get('/api/backup/export', (req, res) => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (req.query.file === 'auth') {
+      const sanitized = sanitizeAuthStore(readAuthStore());
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="auth-db-${stamp}.json"`
+      );
+      res.send(JSON.stringify(sanitized, null, 2));
+      return;
+    }
+
     const db = readDb();
     const format = req.query.format === 'sql' ? 'sql' : 'json';
-    const stamp = new Date().toISOString().slice(0, 10);
 
     if (format === 'sql') {
       const sql = generateSqlBackupDump(db);
@@ -1495,6 +1824,164 @@ async function startServer() {
     res.json({ connection: db.connection, db: enrichBootstrap(db) });
   });
 
+  app.get('/api/connection/website-firebase-config', async (req, res) => {
+    const db = readDb();
+    const rawDomain =
+      typeof req.query.domain === 'string' && req.query.domain.trim()
+        ? req.query.domain.trim()
+        : db.connection.domain;
+    const forceRefresh = req.query.refresh === '1';
+
+    if (!isAllowedOutboundUrl(rawDomain)) {
+      res.status(400).json({ error: 'Connected website URL is invalid or private.' });
+      return;
+    }
+
+    const origin = new URL(rawDomain).origin;
+    const cached = websiteFirebaseCache.get(origin);
+    if (cached && !forceRefresh && Date.now() - cached.fetchedAt < 10 * 60 * 1000) {
+      res.json({ domain: origin, firebaseConfig: cached.config });
+      return;
+    }
+
+    try {
+      const htmlRes = await fetch(origin, { signal: AbortSignal.timeout(6000) });
+      if (!htmlRes.ok) {
+        res.status(502).json({ error: `Website returned HTTP ${htmlRes.status}.` });
+        return;
+      }
+      const html = await htmlRes.text();
+      const scriptMatches = Array.from(
+        html.matchAll(/<script[^>]+src=["']([^"']+\.js[^"']*)["']/gi)
+      ).map((m) => m[1]);
+      const bundlePath =
+        scriptMatches.find((src) => src.includes('/assets/index')) ||
+        scriptMatches.find((src) => src.startsWith('/') || src.startsWith(origin));
+      if (!bundlePath) {
+        res.status(404).json({ error: 'Could not locate frontend bundle on connected website.' });
+        return;
+      }
+
+      const bundleUrl = bundlePath.startsWith('http')
+        ? bundlePath
+        : `${origin}${bundlePath.startsWith('/') ? '' : '/'}${bundlePath}`;
+      const jsRes = await fetch(bundleUrl, { signal: AbortSignal.timeout(10000) });
+      if (!jsRes.ok) {
+        res.status(502).json({ error: `Bundle returned HTTP ${jsRes.status}.` });
+        return;
+      }
+      const bundleText = await jsRes.text();
+      const firebaseConfig = extractPublicFirebaseConfigFromBundle(bundleText);
+      if (!firebaseConfig) {
+        res.status(404).json({
+          error: 'No Firebase web configuration found on the connected website.',
+        });
+        return;
+      }
+
+      websiteFirebaseCache.set(origin, { config: firebaseConfig, fetchedAt: Date.now() });
+      res.json({ domain: origin, firebaseConfig });
+    } catch {
+      res.status(502).json({
+        error: `Unable to read Firebase configuration from ${origin}.`,
+      });
+    }
+  });
+
+  app.post('/api/storefront/sync-website-account', (req, res) => {
+    const db = readDb();
+    const body = req.body as {
+      uid?: string;
+      displayName?: string;
+      email?: string;
+      phoneNumber?: string;
+      provider?: string;
+      defaultAddress?: string;
+      defaultCity?: string;
+      defaultPinCode?: string;
+      sourceWebsite?: string;
+      orders?: unknown[];
+    };
+
+    const sourceWebsite =
+      typeof body.sourceWebsite === 'string' && body.sourceWebsite.trim()
+        ? body.sourceWebsite.trim()
+        : db.connection.domain;
+
+    const email = String(body.email || '')
+      .trim()
+      .toLowerCase();
+    const displayName = String(body.displayName || '').trim();
+
+    let customer: CustomerRecord | null = null;
+    if (email && email.includes('@')) {
+      customer = upsertCustomerRecord(db, {
+        name: displayName || email.split('@')[0] || 'Website Customer',
+        email,
+        phone: body.phoneNumber?.trim() || null,
+        address: body.defaultAddress?.trim() || undefined,
+        city: body.defaultCity?.trim() || undefined,
+        postalCode: body.defaultPinCode?.trim() || undefined,
+        sourceWebsite,
+      });
+    }
+
+    const rawOrders = Array.isArray(body.orders) ? body.orders : [];
+    let syncedOrders = 0;
+    let createdOrders = 0;
+
+    for (const rawOrder of rawOrders) {
+      if (!rawOrder || typeof rawOrder !== 'object') continue;
+      const mergedOrder = {
+        ...(rawOrder as Record<string, unknown>),
+        sourceWebsite,
+        ...((rawOrder as Record<string, unknown>).phoneNumber
+          ? {}
+          : body.phoneNumber
+            ? { phoneNumber: body.phoneNumber }
+            : {}),
+      };
+      const result = ingestWebsiteOrder(db, mergedOrder);
+      if (result.ok) {
+        syncedOrders += 1;
+        if (result.created) createdOrders += 1;
+      }
+    }
+
+    if (body.uid?.trim() || (email && email.includes('@'))) {
+      const auth = readAuthStore();
+      upsertWebsiteAuthAccount(auth, {
+        uid: body.uid?.trim() || customer?.id || email,
+        customerId: customer?.id || null,
+        email,
+        displayName: displayName || customer?.name || email || 'Website User',
+        ...(body.phoneNumber?.trim() ? { phoneNumber: body.phoneNumber.trim() } : {}),
+        provider: body.provider?.trim() || 'firebase',
+        sourceWebsite,
+        orderCount: syncedOrders,
+        lastSyncedAt: new Date().toISOString(),
+      });
+      writeAuthStore(auth);
+    }
+
+    if (customer || createdOrders > 0) {
+      recordWebhookEvent(
+        db,
+        'website.account.synced',
+        `Synced website account ${customer?.email || body.uid || 'user'} (${syncedOrders} orders, ${createdOrders} new) from ${sourceWebsite}`
+      );
+    }
+
+    writeDb(db);
+    res.json({
+      synced: true,
+      syncedOrders,
+      createdOrders,
+      customer,
+      db: enrichBootstrap(db),
+    });
+  });
+
   app.post('/api/connection/verify', async (req, res) => {
     const db = readDb();
     const candidate =
@@ -1559,7 +2046,11 @@ async function startServer() {
     const db = readDb();
     const rawScope = (req.body as { scope?: string })?.scope;
     const scope =
-      rawScope === 'inventory' || rawScope === 'pricing' || rawScope === 'products'
+      rawScope === 'inventory' ||
+      rawScope === 'pricing' ||
+      rawScope === 'products' ||
+      rawScope === 'orders' ||
+      rawScope === 'customers'
         ? rawScope
         : 'products';
     const targetDomain = db.connection.domain;
@@ -1594,20 +2085,112 @@ async function startServer() {
       return;
     }
 
+    let importedOrders = 0;
+    let importedCustomers = 0;
+    if (reachable && (scope === 'orders' || scope === 'customers')) {
+      const origin = new URL(targetDomain).origin;
+      if (scope === 'orders') {
+        try {
+          const ordRes = await fetch(`${origin}/api/orders`, {
+            signal: AbortSignal.timeout(3000),
+          });
+          const ct = ordRes.headers.get('content-type') || '';
+          if (ordRes.ok && ct.includes('application/json')) {
+            const payload = (await ordRes.json()) as
+              | unknown[]
+              | { orders?: unknown[]; items?: unknown[] };
+            const rows = Array.isArray(payload)
+              ? payload
+              : Array.isArray(payload.orders)
+                ? payload.orders
+                : Array.isArray(payload.items)
+                  ? payload.items
+                  : [];
+            for (const row of rows) {
+              const ingested = ingestWebsiteOrder(db, row);
+              if (ingested.ok && ingested.created) importedOrders += 1;
+            }
+          }
+        } catch {
+          // Website uses push notifications (/api/orders/notify) or SPA routes
+        }
+      }
+      if (scope === 'customers') {
+        try {
+          const custRes = await fetch(`${origin}/api/customers`, {
+            signal: AbortSignal.timeout(3000),
+          });
+          const ct = custRes.headers.get('content-type') || '';
+          if (custRes.ok && ct.includes('application/json')) {
+            const payload = (await custRes.json()) as
+              | unknown[]
+              | { customers?: unknown[]; items?: unknown[] };
+            const rows = Array.isArray(payload)
+              ? payload
+              : Array.isArray(payload.customers)
+                ? payload.customers
+                : Array.isArray(payload.items)
+                  ? payload.items
+                  : [];
+            const prevCount = db.customers.length;
+            for (const row of rows) {
+              if (row && typeof row === 'object') {
+                const c = row as Record<string, unknown>;
+                const email = String(c.email || '').trim();
+                const name = String(c.name || '').trim();
+                if (email && email.includes('@') && name) {
+                  upsertCustomerRecord(db, {
+                    name,
+                    email,
+                    phone: typeof c.phone === 'string' ? c.phone : null,
+                    address: typeof c.address === 'string' ? c.address : undefined,
+                    city: typeof c.city === 'string' ? c.city : undefined,
+                    state: typeof c.state === 'string' ? c.state : undefined,
+                    postalCode:
+                      typeof c.postalCode === 'string'
+                        ? c.postalCode
+                        : typeof c.pinCode === 'string'
+                          ? c.pinCode
+                          : undefined,
+                    sourceWebsite: targetDomain,
+                  });
+                }
+              }
+            }
+            importedCustomers = Math.max(0, db.customers.length - prevCount);
+          }
+        } catch {
+          // Website uses push notifications or order capture
+        }
+      }
+    }
+
     const latencyMs = Date.now() - started;
     db.connection.syncStatus = reachable ? 'connected' : 'paused';
+    const orderCount = db.orders.length;
+    const customerCount = db.customers.length;
+
     const eventName =
       scope === 'inventory'
         ? 'inventory.synced'
         : scope === 'pricing'
           ? 'pricing.synced'
-          : 'catalog.synced';
+          : scope === 'orders'
+            ? 'orders.synced'
+            : scope === 'customers'
+              ? 'customers.synced'
+              : 'catalog.synced';
+
     const summaryText =
       scope === 'inventory'
         ? `Synced ${inStockSkus} in-stock SKUs (${totalUnits} units) with ${targetDomain} (HTTP ${statusCode})`
         : scope === 'pricing'
           ? `Synced ${activeProducts} active INR prices with ${targetDomain} (HTTP ${statusCode})`
-          : `Synced ${activeProducts} active products & images with ${targetDomain} (HTTP ${statusCode})`;
+          : scope === 'orders'
+            ? `Synced ${orderCount} orders (${importedOrders} new) with ${targetDomain} (HTTP ${statusCode})`
+            : scope === 'customers'
+              ? `Synced ${customerCount} customers (${importedCustomers} new) with ${targetDomain} (HTTP ${statusCode})`
+              : `Synced ${activeProducts} active products & images with ${targetDomain} (HTTP ${statusCode})`;
 
     recordWebhookEvent(
       db,
@@ -1624,6 +2207,10 @@ async function startServer() {
       activeProducts,
       inStockSkus,
       totalUnits,
+      orderCount,
+      customerCount,
+      importedOrders,
+      importedCustomers,
       statusCode,
       latencyMs,
       domain: targetDomain,
@@ -1899,7 +2486,7 @@ async function startServer() {
         phone?: string;
         address?: string;
         postalCode?: string;
-        paymentMethod?: 'COD' | 'UPI' | 'RAZORPAY';
+        paymentMethod?: 'COD' | 'UPI' | 'ONLINE';
         items?: Array<{ productId: string; quantity: number }>;
       };
 
@@ -1981,35 +2568,8 @@ async function startServer() {
     }
 
     const totalPaise = inrToPaise(totalAmount);
-    let razorpayOrderId: string | null = null;
-    if (
-      paymentMethod === 'RAZORPAY' &&
-      process.env.RAZORPAY_KEY_ID &&
-      process.env.RAZORPAY_KEY_SECRET
-    ) {
-      try {
-        const auth = Buffer.from(
-          `${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`
-        ).toString('base64');
-        const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Basic ${auth}`,
-          },
-          body: JSON.stringify({ amount: totalPaise, currency: 'INR', receipt: orderNumber }),
-        });
-        if (rzpRes.ok) {
-          const rzpJson = (await rzpRes.json()) as { id: string };
-          razorpayOrderId = rzpJson.id;
-        }
-      } catch {
-        // Non-fatal fallback for preview if Razorpay unreachable
-      }
-    }
-
     const chosenMethod: OrderRecord['paymentMethod'] =
-      paymentMethod === 'RAZORPAY' ? 'RAZORPAY' : paymentMethod === 'UPI' ? 'UPI' : 'COD';
+      paymentMethod === 'ONLINE' ? 'ONLINE' : paymentMethod === 'UPI' ? 'UPI' : 'COD';
 
     const order: OrderRecord = {
       id: `ord_${crypto.randomUUID().slice(0, 8)}`,
@@ -2020,9 +2580,8 @@ async function startServer() {
       phone: phone.trim(),
       address: address.trim(),
       postalCode: postalCode.trim(),
-      status: chosenMethod === 'RAZORPAY' ? 'pending_payment' : 'paid',
+      status: chosenMethod === 'ONLINE' ? 'pending_payment' : 'paid',
       paymentMethod: chosenMethod,
-      razorpayOrderId,
       sourceWebsite: db.connection.domain,
       items: orderItems,
       payments:
@@ -2055,30 +2614,6 @@ async function startServer() {
     writeDb(db);
 
     res.status(201).json({ order, db: enrichBootstrap(db) });
-  });
-
-  app.post('/api/storefront/verify-payment', (req, res) => {
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body as {
-      razorpay_order_id?: string;
-      razorpay_payment_id?: string;
-      razorpay_signature?: string;
-    };
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-      res.status(400).json({ error: 'Razorpay order, payment ID, and signature are required.' });
-      return;
-    }
-    if (!verifyRazorpayPaymentSignature(razorpay_order_id, razorpay_payment_id, razorpay_signature)) {
-      res.status(400).json({ error: 'Invalid payment signature.' });
-      return;
-    }
-    const db = readDb();
-    const order = markOrderPaidInDb(db, razorpay_order_id, razorpay_payment_id, null, 'captured');
-    if (!order) {
-      res.status(404).json({ error: 'Order not found.' });
-      return;
-    }
-    writeDb(db);
-    res.json({ orderNumber: order.orderNumber, status: order.status, db: enrichBootstrap(db) });
   });
 
   if (process.env.NODE_ENV !== 'production') {

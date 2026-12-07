@@ -1,33 +1,39 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Boxes,
   ClipboardList,
+  Database,
   Globe,
-  IndianRupee,
   Menu,
   Package,
   Plus,
   Users,
   X,
 } from 'lucide-react';
+import type { User } from 'firebase/auth';
 import type {
   OrderStatus,
   Product,
   StoreBootstrapPayload,
   StoreConnection,
 } from './types/store';
-import type {
-  BulkPriceDirection,
-  BulkPriceMode,
-  BulkPriceRounding,
-} from './utils/pricing';
+import type { WebsiteFirebaseConfig } from './utils/shopBackend';
+import {
+  fetchWebsiteAccountOnce,
+  observeWebsiteAuth,
+  signInWebsiteEmail,
+  signInWebsiteGoogle,
+  signOutWebsiteAccount,
+  subscribeWebsiteAccountOrders,
+  type WebsiteAccountSyncPayload,
+} from './utils/websiteAccountSync';
 import { ProductsView } from './components/ProductsView';
 import { InventoryView } from './components/InventoryView';
 import { OrdersView, type CreateOrderInput } from './components/OrdersView';
 import { CustomersView, type CustomerFormInput } from './components/CustomersView';
 import { ProductEditorModal } from './components/ProductEditorModal';
-import { PriceControlView } from './components/PriceControlView';
 import { StoreConnectionView } from './components/StoreConnectionView';
+import { JsonDatabaseView } from './components/JsonDatabaseView';
 import { ShopifyingLogo } from './components/ShopifyingLogo';
 
 type AdminTab =
@@ -35,8 +41,8 @@ type AdminTab =
   | 'inventory'
   | 'orders'
   | 'customers'
-  | 'pricing'
-  | 'connection';
+  | 'connection'
+  | 'database';
 
 const NAV_ITEMS: Array<{
   id: AdminTab;
@@ -47,8 +53,8 @@ const NAV_ITEMS: Array<{
   { id: 'inventory', label: 'Inventory', icon: Boxes },
   { id: 'orders', label: 'Orders', icon: ClipboardList },
   { id: 'customers', label: 'Customers', icon: Users },
-  { id: 'pricing', label: 'Price Control', icon: IndianRupee },
   { id: 'connection', label: 'Connected Website', icon: Globe },
+  { id: 'database', label: 'JSON Database', icon: Database },
 ];
 
 export default function App() {
@@ -67,6 +73,16 @@ export default function App() {
   const [focusCustomerEmail, setFocusCustomerEmail] = useState<string | null>(
     null
   );
+
+  const [websiteFirebaseConfig, setWebsiteFirebaseConfig] =
+    useState<WebsiteFirebaseConfig | null>(null);
+  const [websiteFirebaseError, setWebsiteFirebaseError] = useState<string | null>(
+    null
+  );
+  const [websiteUser, setWebsiteUser] = useState<User | null>(null);
+  const [websiteSyncing, setWebsiteSyncing] = useState(false);
+  const [websiteSyncStatus, setWebsiteSyncStatus] = useState<string | null>(null);
+  const lastWebsiteSyncSignatureRef = useRef<string>('');
 
   const loadBootstrap = useCallback(async () => {
     try {
@@ -89,6 +105,127 @@ export default function App() {
   useEffect(() => {
     loadBootstrap();
   }, [loadBootstrap]);
+
+  useEffect(() => {
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') {
+        loadBootstrap();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadBootstrap();
+      }
+    }, 10000);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.clearInterval(intervalId);
+    };
+  }, [loadBootstrap]);
+
+  const detectWebsiteFirebaseConfig = useCallback(async (domain?: string) => {
+    try {
+      const qs = domain ? `?domain=${encodeURIComponent(domain)}` : '';
+      const res = await fetch(`/api/connection/website-firebase-config${qs}`);
+      const json = await res.json();
+      if (!res.ok || !json.firebaseConfig) {
+        setWebsiteFirebaseError(
+          json.error || 'Could not detect website Firebase configuration.'
+        );
+        return;
+      }
+      setWebsiteFirebaseConfig(json.firebaseConfig as WebsiteFirebaseConfig);
+      setWebsiteFirebaseError(null);
+    } catch {
+      setWebsiteFirebaseError('Could not reach backend to inspect website auth config.');
+    }
+  }, []);
+
+  const currentDomain = data?.connection.domain;
+  useEffect(() => {
+    if (currentDomain) {
+      detectWebsiteFirebaseConfig(currentDomain);
+    }
+  }, [currentDomain, detectWebsiteFirebaseConfig]);
+
+  useEffect(() => {
+    if (!websiteFirebaseConfig) {
+      setWebsiteUser(null);
+      return;
+    }
+    return observeWebsiteAuth(websiteFirebaseConfig, (user) => {
+      setWebsiteUser(user);
+      if (!user) {
+        lastWebsiteSyncSignatureRef.current = '';
+        setWebsiteSyncStatus(null);
+      }
+    });
+  }, [websiteFirebaseConfig]);
+
+  const pushWebsiteAccountToBackend = useCallback(
+    async (payload: WebsiteAccountSyncPayload, force = false) => {
+      const signature = JSON.stringify({
+        uid: payload.uid,
+        email: payload.email,
+        orders: payload.orders.map((o) => ({
+          n: o.orderNumber,
+          s: o.status,
+          t: o.total,
+        })),
+      });
+      if (!force && signature === lastWebsiteSyncSignatureRef.current) {
+        return;
+      }
+      lastWebsiteSyncSignatureRef.current = signature;
+      setWebsiteSyncing(true);
+      try {
+        const res = await fetch('/api/storefront/sync-website-account', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...payload,
+            sourceWebsite: currentDomain,
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          throw new Error(json.error || 'Failed to save website account orders.');
+        }
+        setData(json.db);
+        setWebsiteSyncStatus(
+          `Synced ${json.syncedOrders} order${json.syncedOrders === 1 ? '' : 's'} from ${payload.email || payload.displayName}.`
+        );
+        setWebsiteFirebaseError(null);
+        if (json.createdOrders > 0) {
+          showToast(
+            `Received ${json.createdOrders} new order${json.createdOrders === 1 ? '' : 's'} from ${payload.displayName || payload.email}.`
+          );
+        }
+      } catch (err) {
+        setWebsiteFirebaseError(
+          err instanceof Error ? err.message : 'Failed to sync website orders.'
+        );
+      } finally {
+        setWebsiteSyncing(false);
+      }
+    },
+    [currentDomain]
+  );
+
+  useEffect(() => {
+    if (!websiteFirebaseConfig || !websiteUser) return;
+    return subscribeWebsiteAccountOrders(
+      websiteFirebaseConfig,
+      websiteUser,
+      (payload) => {
+        pushWebsiteAccountToBackend(payload);
+      },
+      (err) => {
+        setWebsiteFirebaseError(err.message);
+      }
+    );
+  }, [websiteFirebaseConfig, websiteUser, pushWebsiteAccountToBackend]);
 
   const showToast = (msg: string) => {
     setBannerMessage(msg);
@@ -174,29 +311,6 @@ export default function App() {
     setData(json.db);
     setSelectedIds((prev) => prev.filter((id) => id !== product.id));
     showToast(`Deleted "${product.title}" from catalog.`);
-  };
-
-  const handleBulkPriceApply = async (
-    productIds: string[],
-    rule: {
-      mode: BulkPriceMode;
-      direction: BulkPriceDirection;
-      value: number;
-      rounding: BulkPriceRounding;
-    },
-    note: string
-  ) => {
-    const res = await fetch('/api/products/bulk-price', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ productIds, rule, note }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      throw new Error(json.error || 'Bulk price update failed.');
-    }
-    setData(json.db);
-    return json.updatedCount as number;
   };
 
   const handleAdjustStock = async (
@@ -326,7 +440,9 @@ export default function App() {
     return json;
   };
 
-  const handleSyncWebsite = async (scope: 'products' | 'inventory' | 'pricing') => {
+  const handleSyncWebsite = async (
+    scope: 'products' | 'inventory' | 'orders' | 'customers'
+  ) => {
     const res = await fetch('/api/connection/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -340,10 +456,59 @@ export default function App() {
     const label =
       scope === 'inventory'
         ? `${json.inStockSkus} in-stock SKUs`
-        : scope === 'pricing'
-          ? `${json.activeProducts} INR prices`
-          : `${json.activeProducts} active products`;
+        : scope === 'orders'
+          ? `${json.orderCount} orders`
+          : scope === 'customers'
+            ? `${json.customerCount} customers`
+            : `${json.activeProducts} active products`;
     showToast(`Synced ${label} with ${json.domain} (HTTP ${json.statusCode}).`);
+  };
+
+  const handleRestoreDatabase = async (payload: StoreBootstrapPayload) => {
+    const res = await fetch('/api/backup/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json.error || 'Failed to restore JSON database.');
+    }
+    setData(json.db);
+    showToast('Saved changes to data/store-db.json.');
+  };
+
+  const handleWebsiteEmailSignIn = async (email: string, password: string) => {
+    if (!websiteFirebaseConfig) {
+      throw new Error('Website Firebase configuration is not loaded yet.');
+    }
+    const user = await signInWebsiteEmail(websiteFirebaseConfig, email, password);
+    const payload = await fetchWebsiteAccountOnce(websiteFirebaseConfig, user);
+    await pushWebsiteAccountToBackend(payload, true);
+  };
+
+  const handleWebsiteGoogleSignIn = async () => {
+    if (!websiteFirebaseConfig) {
+      throw new Error('Website Firebase configuration is not loaded yet.');
+    }
+    const user = await signInWebsiteGoogle(websiteFirebaseConfig);
+    const payload = await fetchWebsiteAccountOnce(websiteFirebaseConfig, user);
+    await pushWebsiteAccountToBackend(payload, true);
+  };
+
+  const handleWebsiteSyncNow = async () => {
+    if (!websiteFirebaseConfig || !websiteUser) return;
+    const payload = await fetchWebsiteAccountOnce(
+      websiteFirebaseConfig,
+      websiteUser
+    );
+    await pushWebsiteAccountToBackend(payload, true);
+  };
+
+  const handleWebsiteSignOut = async () => {
+    if (!websiteFirebaseConfig) return;
+    await signOutWebsiteAccount(websiteFirebaseConfig);
+    setWebsiteSyncStatus(null);
   };
 
   const currentNavLabel =
@@ -578,7 +743,6 @@ export default function App() {
                   onOpenEditor={handleOpenEditor}
                   onInlinePriceSave={handleInlinePriceSave}
                   onDeleteProduct={handleDeleteProduct}
-                  onOpenBulkPrice={() => setActiveTab('pricing')}
                   onOpenInventory={() => setActiveTab('inventory')}
                   onOpenConnectedWebsite={() => setActiveTab('connection')}
                   onSyncWebsite={handleSyncWebsite}
@@ -595,7 +759,6 @@ export default function App() {
                   onUpdateReorderLevel={handleUpdateReorderLevel}
                   onSyncWebsite={handleSyncWebsite}
                   onOpenProducts={() => setActiveTab('products')}
-                  onOpenPriceControl={() => setActiveTab('pricing')}
                 />
               )}
 
@@ -605,10 +768,13 @@ export default function App() {
                   products={data.products}
                   customers={data.customers}
                   connectedDomain={connectedDomain}
+                  syncStatus={data.connection.syncStatus}
                   focusOrderId={focusOrderId}
                   onClearFocusOrder={() => setFocusOrderId(null)}
                   onUpdateOrderStatus={handleUpdateOrderStatus}
                   onCreateOrder={handleCreateOrder}
+                  onSyncWebsite={handleSyncWebsite}
+                  onOpenConnectedWebsite={() => setActiveTab('connection')}
                   onInspectCustomer={(custId, email) => {
                     setFocusCustomerId(custId);
                     setFocusCustomerEmail(email);
@@ -622,6 +788,7 @@ export default function App() {
                   customers={data.customers}
                   orders={data.orders}
                   connectedDomain={connectedDomain}
+                  syncStatus={data.connection.syncStatus}
                   focusCustomerId={focusCustomerId}
                   focusCustomerEmail={focusCustomerEmail}
                   onClearFocusCustomer={() => {
@@ -630,6 +797,8 @@ export default function App() {
                   }}
                   onCreateCustomer={handleCreateCustomer}
                   onUpdateCustomer={handleUpdateCustomer}
+                  onSyncWebsite={handleSyncWebsite}
+                  onOpenConnectedWebsite={() => setActiveTab('connection')}
                   onInspectOrder={(orderId) => {
                     setFocusOrderId(orderId);
                     setActiveTab('orders');
@@ -637,26 +806,31 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'pricing' && (
-                <PriceControlView
-                  products={data.products}
-                  priceLogs={data.priceLogs}
-                  preselectedIds={selectedIds}
-                  connectedDomain={connectedDomain}
-                  storeName={connectedStoreName}
-                  syncStatus={data.connection.syncStatus}
-                  onApplyBulkPrice={handleBulkPriceApply}
-                  onSyncWebsite={handleSyncWebsite}
-                  onOpenProducts={() => setActiveTab('products')}
-                  onOpenInventory={() => setActiveTab('inventory')}
-                />
-              )}
-
               {activeTab === 'connection' && (
                 <StoreConnectionView
                   connection={data.connection}
+                  websiteFirebaseConfig={websiteFirebaseConfig}
+                  websiteFirebaseError={websiteFirebaseError}
+                  websiteUser={websiteUser}
+                  websiteSyncing={websiteSyncing}
+                  websiteSyncStatus={websiteSyncStatus}
                   onSaveConnection={handleSaveConnection}
                   onVerifyConnection={handleVerifyConnection}
+                  onDetectWebsiteFirebase={() =>
+                    detectWebsiteFirebaseConfig(data.connection.domain)
+                  }
+                  onWebsiteEmailSignIn={handleWebsiteEmailSignIn}
+                  onWebsiteGoogleSignIn={handleWebsiteGoogleSignIn}
+                  onWebsiteSyncNow={handleWebsiteSyncNow}
+                  onWebsiteSignOut={handleWebsiteSignOut}
+                />
+              )}
+
+              {activeTab === 'database' && (
+                <JsonDatabaseView
+                  data={data}
+                  onRestoreDatabase={handleRestoreDatabase}
+                  onRefreshStore={loadBootstrap}
                 />
               )}
             </>

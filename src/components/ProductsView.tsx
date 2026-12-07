@@ -7,7 +7,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import type { Product, ProductStatus, StoreConnection } from '../types/store';
@@ -35,7 +34,6 @@ interface ProductsViewProps {
     nextCompareAt: number | null
   ) => Promise<void>;
   onDeleteProduct: (product: Product) => Promise<void>;
-  onOpenBulkPrice: () => void;
   onOpenInventory: () => void;
   onOpenConnectedWebsite: () => void;
   onSyncWebsite: (scope: 'products') => Promise<void>;
@@ -58,7 +56,6 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   onOpenEditor,
   onInlinePriceSave,
   onDeleteProduct,
-  onOpenBulkPrice,
   onOpenInventory,
   onOpenConnectedWebsite,
   onSyncWebsite,
@@ -216,13 +213,6 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={onOpenBulkPrice}
-            className="px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors whitespace-nowrap"
-          >
-            Price Control
-          </button>
-          <button
-            type="button"
             disabled={syncing}
             onClick={handleSyncCatalog}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
@@ -334,17 +324,6 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                 className="w-full h-9 pl-9 pr-3 text-sm bg-stone-50 border border-stone-200 rounded-lg placeholder:text-stone-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-900/20 focus:border-rose-900"
               />
             </div>
-
-            {selectedIds.length > 0 && (
-              <button
-                type="button"
-                onClick={onOpenBulkPrice}
-                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg transition-colors whitespace-nowrap shrink-0"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>Bulk Price Control ({selectedIds.length})</span>
-              </button>
-            )}
           </div>
         </div>
 

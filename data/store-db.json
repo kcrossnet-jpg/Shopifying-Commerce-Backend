@@ -14,10 +14,26 @@
     "webhookUrl": "https://kcross-india-store.kcross-net.workers.dev/api/orders/notify",
     "webhookEnabled": true,
     "autoSyncStorefront": true,
-    "lastSyncAt": "2026-12-07T05:54:27.664Z",
+    "lastSyncAt": "2026-12-07T10:26:53.428Z",
     "syncStatus": "connected"
   },
   "webhookLogs": [
+    {
+      "id": "wh_1fbe3e5b",
+      "event": "backup.restored",
+      "payloadSummary": "Restored backup snapshot (0 products, 0 orders, 0 customers)",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-12-07T10:26:53.428Z"
+    },
+    {
+      "id": "wh_96272744",
+      "event": "backup.restored",
+      "payloadSummary": "Restored backup snapshot (0 products, 0 orders, 0 customers)",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-12-07T08:28:23.299Z"
+    },
     {
       "id": "wh_81eb7d66",
       "event": "pricing.synced",

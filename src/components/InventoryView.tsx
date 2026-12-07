@@ -23,7 +23,6 @@ interface InventoryViewProps {
   onUpdateReorderLevel: (productId: string, reorderLevel: number) => Promise<void>;
   onSyncWebsite: (scope: 'inventory') => Promise<void>;
   onOpenProducts: () => void;
-  onOpenPriceControl: () => void;
 }
 
 const REASONS = [
@@ -43,7 +42,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   onUpdateReorderLevel,
   onSyncWebsite,
   onOpenProducts,
-  onOpenPriceControl,
 }) => {
   const [search, setSearch] = useState('');
   const [lowStockOnly, setLowStockOnly] = useState(false);
@@ -208,13 +206,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             className="px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors whitespace-nowrap"
           >
             Products
-          </button>
-          <button
-            type="button"
-            onClick={onOpenPriceControl}
-            className="px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors whitespace-nowrap"
-          >
-            Price Control
           </button>
           <button
             type="button"
