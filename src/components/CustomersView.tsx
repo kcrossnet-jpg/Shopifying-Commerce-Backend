@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ExternalLink,
   Globe,
   Pencil,
@@ -29,6 +30,7 @@ interface CustomersViewProps {
   orders: OrderRecord[];
   connectedDomain: string;
   syncStatus?: 'connected' | 'paused';
+  syncWarning?: string | null;
   focusCustomerId?: string | null;
   focusCustomerEmail?: string | null;
   onClearFocusCustomer?: () => void;
@@ -47,6 +49,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   orders,
   connectedDomain,
   syncStatus = 'connected',
+  syncWarning = null,
   focusCustomerId,
   focusCustomerEmail,
   onClearFocusCustomer,
@@ -280,6 +283,16 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
           className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs font-medium text-red-800"
         >
           {syncError}
+        </div>
+      )}
+
+      {syncWarning && (
+        <div
+          role="status"
+          className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2 text-xs text-amber-900"
+        >
+          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <span>{syncWarning}</span>
         </div>
       )}
 

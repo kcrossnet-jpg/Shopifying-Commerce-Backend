@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Download,
   ExternalLink,
   Eye,
   Globe,
@@ -8,6 +9,7 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import type {
@@ -19,8 +21,10 @@ import type {
 import { formatINR } from '../utils/pricing';
 import {
   formatOrderStatusLabel,
+  generateOrdersCsv,
   getAllowedOrderTransitions,
   paiseToINR,
+  parseWebsiteOrdersImport,
 } from '../utils/shopBackend';
 
 export interface CreateOrderInput {
@@ -48,10 +52,14 @@ interface OrdersViewProps {
   customers: CustomerRecord[];
   connectedDomain: string;
   syncStatus?: 'connected' | 'paused';
+  syncWarning?: string | null;
   focusOrderId?: string | null;
   onClearFocusOrder?: () => void;
   onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
   onCreateOrder: (payload: CreateOrderInput) => Promise<void>;
+  onImportWebsiteOrders?: (
+    orders: Array<Record<string, unknown>>
+  ) => Promise<{ processed: number; created: number; updated: number }>;
   onSyncWebsite?: (scope: 'orders') => Promise<void>;
   onOpenConnectedWebsite?: () => void;
   onInspectCustomer?: (customerId: string | null, email: string | null) => void;
@@ -87,10 +95,12 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   customers,
   connectedDomain,
   syncStatus = 'connected',
+  syncWarning = null,
   focusOrderId,
   onClearFocusOrder,
   onUpdateOrderStatus,
   onCreateOrder,
+  onImportWebsiteOrders,
   onSyncWebsite,
   onOpenConnectedWebsite,
   onInspectCustomer,
@@ -100,7 +110,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Import Website Orders JSON modal
+  const [importOpen, setImportOpen] = useState(false);
+  const [importJsonText, setImportJsonText] = useState('');
+  const [importingOrders, setImportingOrders] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
 
   // Create order modal state
   const [createOpen, setCreateOpen] = useState(false);
@@ -271,16 +288,55 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const handleSyncOrders = async () => {
     if (!onSyncWebsite) return;
     setSyncing(true);
-    setError(null);
+    setSyncError(null);
     try {
       await onSyncWebsite('orders');
     } catch (err) {
-      setError(
+      setSyncError(
         err instanceof Error ? err.message : 'Could not sync website orders.'
       );
     } finally {
       setSyncing(false);
     }
+  };
+
+  const handleImportSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onImportWebsiteOrders) return;
+    const parsed = parseWebsiteOrdersImport(importJsonText);
+    if (!parsed.valid) {
+      setImportError(parsed.error);
+      return;
+    }
+    setImportingOrders(true);
+    setImportError(null);
+    try {
+      await onImportWebsiteOrders(parsed.orders);
+      setImportJsonText('');
+      setImportOpen(false);
+    } catch (err) {
+      setImportError(
+        err instanceof Error ? err.message : 'Failed to import website orders.'
+      );
+    } finally {
+      setImportingOrders(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const csv = generateOrdersCsv(filteredOrders);
+    const blob = new Blob([`\uFEFF${csv}`], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    const stamp = new Date().toISOString().slice(0, 10);
+    anchor.href = url;
+    anchor.download = `kcross-orders-${stamp}.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -335,6 +391,28 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           )}
           <button
             type="button"
+            onClick={handleExportCsv}
+            aria-label="Export CSV"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export CSV</span>
+          </button>
+          {onImportWebsiteOrders && (
+            <button
+              type="button"
+              onClick={() => {
+                setImportError(null);
+                setImportOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Import Website Orders</span>
+            </button>
+          )}
+          <button
+            type="button"
             onClick={openCreateModal}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
@@ -343,6 +421,39 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           </button>
         </div>
       </div>
+
+      {syncError && (
+        <div
+          role="alert"
+          className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs font-medium text-red-800"
+        >
+          {syncError}
+        </div>
+      )}
+
+      {syncWarning && (
+        <div
+          role="status"
+          className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-amber-900"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <span>{syncWarning}</span>
+          </div>
+          {onImportWebsiteOrders && (
+            <button
+              type="button"
+              onClick={() => {
+                setImportError(null);
+                setImportOpen(true);
+              }}
+              className="px-3 py-1.5 text-xs font-medium text-amber-950 bg-white border border-amber-300 hover:bg-amber-100/60 rounded-md whitespace-nowrap self-start sm:self-auto"
+            >
+              Import Orders JSON
+            </button>
+          )}
+        </div>
+      )}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1078,6 +1189,86 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 )}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Import Website Orders Modal */}
+      {importOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-zinc-950/45 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="import-orders-title"
+        >
+          <div className="bg-white border border-stone-200 rounded-xl w-full max-w-xl shadow-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between gap-4">
+              <div>
+                <h2
+                  id="import-orders-title"
+                  className="text-base font-semibold text-zinc-900"
+                >
+                  Import Orders from Website
+                </h2>
+                <p className="text-xs text-stone-500">
+                  Paste single order JSON or localStorage <code className="font-mono">bf_orders::...</code> array from {connectedDomain}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportOpen(false)}
+                aria-label="Close import orders modal"
+                className="p-1.5 text-stone-500 hover:text-zinc-900 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleImportSubmit} className="p-5 space-y-4">
+              {importError && (
+                <div
+                  role="alert"
+                  className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs font-medium text-red-800"
+                >
+                  {importError}
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="website-orders-json"
+                  className="block text-xs font-medium text-zinc-800 mb-1.5"
+                >
+                  Website Order(s) JSON
+                </label>
+                <textarea
+                  id="website-orders-json"
+                  rows={8}
+                  required
+                  value={importJsonText}
+                  onChange={(e) => setImportJsonText(e.target.value)}
+                  placeholder='[{"orderNumber":"BF-123456","customerName":"Aarav Sharma","email":"aarav@example.in","total":1899,"paymentMethod":"UPI","itemsSummary":"Kumkumadi Serum × 1"}]'
+                  className="w-full p-3 text-xs font-mono bg-stone-50 border border-stone-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-900/20"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(false)}
+                  className="px-4 py-2 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={importingOrders}
+                  className="px-4 py-2 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg disabled:opacity-50"
+                >
+                  {importingOrders ? 'Importing...' : 'Import Orders & Customers'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

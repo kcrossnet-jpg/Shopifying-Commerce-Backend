@@ -21,7 +21,10 @@ import {
   where,
   type Firestore,
 } from 'firebase/firestore';
-import type { WebsiteFirebaseConfig } from './shopBackend';
+import {
+  classifyWebsiteFirestoreError,
+  type WebsiteFirebaseConfig,
+} from './shopBackend';
 
 export enum OperationType {
   CREATE = 'create',
@@ -59,6 +62,7 @@ export interface WebsiteAccountSyncPayload {
   defaultCity: string;
   defaultPinCode: string;
   orders: Array<Record<string, unknown>>;
+  firestoreWarning?: string | null;
 }
 
 function getWebsiteAppName(config: WebsiteFirebaseConfig): string {
@@ -118,7 +122,7 @@ export function handleFirestoreError(
     path,
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  throw new Error(classifyWebsiteFirestoreError(error).userMessage);
 }
 
 export function observeWebsiteAuth(
@@ -157,7 +161,6 @@ export async function signOutWebsiteAccount(
 }
 
 async function loadAccountProfile(
-  auth: Auth,
   db: Firestore,
   user: User
 ): Promise<Omit<WebsiteAccountSyncPayload, 'orders'>> {
@@ -169,8 +172,8 @@ async function loadAccountProfile(
   let defaultAddress = '';
   let defaultCity = '';
   let defaultPinCode = '';
+  let firestoreWarning: string | null = null;
 
-  const userPath = `users/${uid}`;
   try {
     const userSnap = await getDoc(doc(db, 'users', uid));
     if (userSnap.exists()) {
@@ -180,35 +183,38 @@ async function loadAccountProfile(
       }
     }
   } catch (error) {
-    handleFirestoreError(auth, error, OperationType.GET, userPath);
+    const classified = classifyWebsiteFirestoreError(error);
+    if (classified.kind !== 'unknown') {
+      firestoreWarning = classified.userMessage;
+    }
   }
 
-  const profilePath = `users/${uid}/private/profile`;
-  try {
-    const profileSnap = await getDoc(doc(db, 'users', uid, 'private', 'profile'));
-    if (profileSnap.exists()) {
-      const data = profileSnap.data();
-      if (typeof data.email === 'string' && data.email.trim()) {
-        email = data.email.trim();
+  if (!firestoreWarning) {
+    try {
+      const profileSnap = await getDoc(doc(db, 'users', uid, 'private', 'profile'));
+      if (profileSnap.exists()) {
+        const data = profileSnap.data();
+        if (typeof data.email === 'string' && data.email.trim()) {
+          email = data.email.trim();
+        }
+        if (typeof data.phoneNumber === 'string' && data.phoneNumber.trim()) {
+          phoneNumber = data.phoneNumber.trim();
+        }
+        if (typeof data.defaultAddress === 'string') {
+          defaultAddress = data.defaultAddress.trim();
+        }
+        if (typeof data.defaultCity === 'string') {
+          defaultCity = data.defaultCity.trim();
+        }
+        if (typeof data.defaultPinCode === 'string') {
+          defaultPinCode = data.defaultPinCode.trim();
+        }
       }
-      if (typeof data.phoneNumber === 'string' && data.phoneNumber.trim()) {
-        phoneNumber = data.phoneNumber.trim();
+    } catch (error) {
+      const classified = classifyWebsiteFirestoreError(error);
+      if (classified.kind !== 'unknown') {
+        firestoreWarning = classified.userMessage;
       }
-      if (typeof data.defaultAddress === 'string') {
-        defaultAddress = data.defaultAddress.trim();
-      }
-      if (typeof data.defaultCity === 'string') {
-        defaultCity = data.defaultCity.trim();
-      }
-      if (typeof data.defaultPinCode === 'string') {
-        defaultPinCode = data.defaultPinCode.trim();
-      }
-    }
-  } catch (error) {
-    // Profile doc may not exist yet or rules restricted; continue with auth user fields
-    const msg = error instanceof Error ? error.message : String(error);
-    if (msg.toLowerCase().includes('permission')) {
-      handleFirestoreError(auth, error, OperationType.GET, profilePath);
     }
   }
 
@@ -223,6 +229,7 @@ async function loadAccountProfile(
     defaultAddress,
     defaultCity,
     defaultPinCode,
+    firestoreWarning,
   };
 }
 
@@ -251,7 +258,7 @@ export async function fetchWebsiteAccountOnce(
   user: User
 ): Promise<WebsiteAccountSyncPayload> {
   const { auth, db } = getWebsiteFirebaseServices(config);
-  const profile = await loadAccountProfile(auth, db, user);
+  const profile = await loadAccountProfile(db, user);
   const ordersPath = `users/${user.uid}/orders`;
   try {
     const q = query(
@@ -265,6 +272,14 @@ export async function fetchWebsiteAccountOnce(
     );
     return { ...profile, orders };
   } catch (error) {
+    const classified = classifyWebsiteFirestoreError(error);
+    if (classified.kind === 'missing_database' || classified.kind === 'offline') {
+      return {
+        ...profile,
+        orders: [],
+        firestoreWarning: profile.firestoreWarning || classified.userMessage,
+      };
+    }
     handleFirestoreError(auth, error, OperationType.LIST, ordersPath);
   }
 }
@@ -281,8 +296,13 @@ export function subscribeWebsiteAccountOrders(
 
   (async () => {
     try {
-      const profile = await loadAccountProfile(auth, db, user);
+      const profile = await loadAccountProfile(db, user);
       if (cancelled) return;
+      if (profile.firestoreWarning) {
+        onSyncPayload({ ...profile, orders: [] });
+        return;
+      }
+
       const ordersPath = `users/${user.uid}/orders`;
       const q = query(
         collection(db, 'users', user.uid, 'orders'),
@@ -295,9 +315,21 @@ export function subscribeWebsiteAccountOrders(
           const orders = snap.docs.map((d) =>
             serializeOrderDoc(d.id, d.data() as Record<string, unknown>, user.uid)
           );
-          onSyncPayload({ ...profile, orders });
+          onSyncPayload({ ...profile, orders, firestoreWarning: null });
         },
         (error) => {
+          const classified = classifyWebsiteFirestoreError(error);
+          if (
+            classified.kind === 'missing_database' ||
+            classified.kind === 'offline'
+          ) {
+            onSyncPayload({
+              ...profile,
+              orders: [],
+              firestoreWarning: classified.userMessage,
+            });
+            return;
+          }
           try {
             handleFirestoreError(auth, error, OperationType.LIST, ordersPath);
           } catch (wrapped) {

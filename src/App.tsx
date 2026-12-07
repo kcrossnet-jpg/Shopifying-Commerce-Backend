@@ -79,9 +79,15 @@ export default function App() {
   const [websiteFirebaseError, setWebsiteFirebaseError] = useState<string | null>(
     null
   );
+  const [firestoreDatabaseReady, setFirestoreDatabaseReady] = useState<
+    boolean | null
+  >(null);
   const [websiteUser, setWebsiteUser] = useState<User | null>(null);
   const [websiteSyncing, setWebsiteSyncing] = useState(false);
   const [websiteSyncStatus, setWebsiteSyncStatus] = useState<string | null>(null);
+  const [websiteSyncWarning, setWebsiteSyncWarning] = useState<string | null>(
+    null
+  );
   const lastWebsiteSyncSignatureRef = useRef<string>('');
 
   const loadBootstrap = useCallback(async () => {
@@ -136,6 +142,9 @@ export default function App() {
         return;
       }
       setWebsiteFirebaseConfig(json.firebaseConfig as WebsiteFirebaseConfig);
+      if (typeof json.firestoreDatabaseReady === 'boolean' || json.firestoreDatabaseReady === null) {
+        setFirestoreDatabaseReady(json.firestoreDatabaseReady);
+      }
       setWebsiteFirebaseError(null);
     } catch {
       setWebsiteFirebaseError('Could not reach backend to inspect website auth config.');
@@ -168,6 +177,7 @@ export default function App() {
       const signature = JSON.stringify({
         uid: payload.uid,
         email: payload.email,
+        warning: payload.firestoreWarning || null,
         orders: payload.orders.map((o) => ({
           n: o.orderNumber,
           s: o.status,
@@ -193,9 +203,17 @@ export default function App() {
           throw new Error(json.error || 'Failed to save website account orders.');
         }
         setData(json.db);
-        setWebsiteSyncStatus(
-          `Synced ${json.syncedOrders} order${json.syncedOrders === 1 ? '' : 's'} from ${payload.email || payload.displayName}.`
-        );
+        if (payload.firestoreWarning) {
+          setWebsiteSyncWarning(payload.firestoreWarning);
+          setWebsiteSyncStatus(
+            `Account ${payload.email || payload.displayName} saved to Customers & auth-db.json.`
+          );
+        } else {
+          setWebsiteSyncWarning(null);
+          setWebsiteSyncStatus(
+            `Synced ${json.syncedOrders} order${json.syncedOrders === 1 ? '' : 's'} from ${payload.email || payload.displayName}.`
+          );
+        }
         setWebsiteFirebaseError(null);
         if (json.createdOrders > 0) {
           showToast(
@@ -443,6 +461,18 @@ export default function App() {
   const handleSyncWebsite = async (
     scope: 'products' | 'inventory' | 'orders' | 'customers'
   ) => {
+    if (
+      (scope === 'orders' || scope === 'customers') &&
+      websiteFirebaseConfig &&
+      websiteUser
+    ) {
+      const accountPayload = await fetchWebsiteAccountOnce(
+        websiteFirebaseConfig,
+        websiteUser
+      );
+      await pushWebsiteAccountToBackend(accountPayload, true);
+    }
+
     const res = await fetch('/api/connection/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -453,6 +483,17 @@ export default function App() {
       throw new Error(json.error || `Failed to sync ${scope} with website.`);
     }
     setData(json.db);
+    if (typeof json.firestoreDatabaseReady === 'boolean') {
+      setFirestoreDatabaseReady(json.firestoreDatabaseReady);
+    }
+    if (json.warning) {
+      setWebsiteSyncWarning(json.warning);
+      showToast(
+        `${json.domain.replace(/^https?:\/\//, '')} has no direct /api/${scope} JSON feed — see notice.`
+      );
+      return;
+    }
+    setWebsiteSyncWarning(null);
     const label =
       scope === 'inventory'
         ? `${json.inStockSkus} in-stock SKUs`
@@ -462,6 +503,32 @@ export default function App() {
             ? `${json.customerCount} customers`
             : `${json.activeProducts} active products`;
     showToast(`Synced ${label} with ${json.domain} (HTTP ${json.statusCode}).`);
+  };
+
+  const handleImportWebsiteOrders = async (
+    orders: Array<Record<string, unknown>>
+  ): Promise<{ processed: number; created: number; updated: number }> => {
+    const res = await fetch('/api/orders/import-website', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orders,
+        sourceWebsite: currentDomain,
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json.error || 'Failed to import website orders.');
+    }
+    setData(json.db);
+    showToast(
+      `Imported ${json.processed} website order${json.processed === 1 ? '' : 's'} (${json.created} new) into Orders & Customers.`
+    );
+    return {
+      processed: json.processed,
+      created: json.created,
+      updated: json.updated,
+    };
   };
 
   const handleRestoreDatabase = async (payload: StoreBootstrapPayload) => {
@@ -769,10 +836,12 @@ export default function App() {
                   customers={data.customers}
                   connectedDomain={connectedDomain}
                   syncStatus={data.connection.syncStatus}
+                  syncWarning={websiteSyncWarning}
                   focusOrderId={focusOrderId}
                   onClearFocusOrder={() => setFocusOrderId(null)}
                   onUpdateOrderStatus={handleUpdateOrderStatus}
                   onCreateOrder={handleCreateOrder}
+                  onImportWebsiteOrders={handleImportWebsiteOrders}
                   onSyncWebsite={handleSyncWebsite}
                   onOpenConnectedWebsite={() => setActiveTab('connection')}
                   onInspectCustomer={(custId, email) => {
@@ -789,6 +858,7 @@ export default function App() {
                   orders={data.orders}
                   connectedDomain={connectedDomain}
                   syncStatus={data.connection.syncStatus}
+                  syncWarning={websiteSyncWarning}
                   focusCustomerId={focusCustomerId}
                   focusCustomerEmail={focusCustomerEmail}
                   onClearFocusCustomer={() => {
@@ -811,9 +881,11 @@ export default function App() {
                   connection={data.connection}
                   websiteFirebaseConfig={websiteFirebaseConfig}
                   websiteFirebaseError={websiteFirebaseError}
+                  firestoreDatabaseReady={firestoreDatabaseReady}
                   websiteUser={websiteUser}
                   websiteSyncing={websiteSyncing}
                   websiteSyncStatus={websiteSyncStatus}
+                  websiteSyncWarning={websiteSyncWarning}
                   onSaveConnection={handleSaveConnection}
                   onVerifyConnection={handleVerifyConnection}
                   onDetectWebsiteFirebase={() =>

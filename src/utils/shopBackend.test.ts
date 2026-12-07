@@ -1,11 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildWebsiteSyncWarning,
   canTransitionOrderStatus,
+  classifyWebsiteFirestoreError,
+  escapeCsvField,
   extractCollectionJson,
   extractPublicFirebaseConfigFromBundle,
   formatFileSize,
   formatOrderStatusLabel,
+  generateOrdersCsv,
   generateSqlBackupDump,
   getAllowedOrderTransitions,
   inrToPaise,
@@ -14,6 +18,7 @@ import {
   paiseToINR,
   parseAndValidateJsonText,
   parseItemsSummary,
+  parseWebsiteOrdersImport,
   validateBackupPayload,
 } from './shopBackend';
 
@@ -229,4 +234,131 @@ test('JSON file database helpers validate, format bytes, and slice collections c
     assert.equal(extractCollectionJson(parsed.data, 'orders'), '[]');
     assert.ok(extractCollectionJson(parsed.data, 'connection').includes('kcross india store'));
   }
+});
+
+test('CSV order export escapes RFC 4180 fields and formats orders accurately', () => {
+  assert.equal(escapeCsvField(null), '');
+  assert.equal(escapeCsvField(undefined), '');
+  assert.equal(escapeCsvField('ORD-1001'), 'ORD-1001');
+  assert.equal(escapeCsvField('12, MG Road'), '"12, MG Road"');
+  assert.equal(escapeCsvField('Saffron "Glow" Serum'), '"Saffron ""Glow"" Serum"');
+  assert.equal(escapeCsvField('Line 1\nLine 2'), '"Line 1\nLine 2"');
+
+  const emptyCsv = generateOrdersCsv([]);
+  const emptyLines = emptyCsv.split('\r\n');
+  assert.equal(emptyLines.length, 1);
+  assert.ok(emptyLines[0].startsWith('Order Number,Placed At,Customer Name,'));
+
+  const csv = generateOrdersCsv([
+    {
+      id: 'ord_1',
+      orderNumber: 'ORD-KCB-1041',
+      customerId: 'cust_1',
+      customerName: 'Riya Sharma',
+      customerEmail: 'riya@example.in',
+      phone: '+919876543210',
+      address: '42, MG Road, Indiranagar',
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      postalCode: '560038',
+      status: 'pending_payment',
+      paymentMethod: 'ONLINE',
+      refundRequired: false,
+      sourceWebsite: 'https://kcross-india-store.kcross-net.workers.dev',
+      items: [
+        {
+          productId: 'p1',
+          title: 'Saffron "Glow" Serum',
+          sku: 'KCB-001',
+          price: 1200,
+          unitPricePaise: 120000,
+          quantity: 2,
+          lineTotalPaise: 240000,
+        },
+        {
+          productId: 'p2',
+          title: 'Rose Mist',
+          sku: 'KCB-002',
+          price: 599,
+          unitPricePaise: 59900,
+          quantity: 1,
+          lineTotalPaise: 59900,
+        },
+      ],
+      payments: [],
+      totalAmount: 2999,
+      totalPaise: 299900,
+      createdAt: '2026-12-07T10:00:00.000Z',
+      updatedAt: '2026-12-07T10:00:00.000Z',
+    },
+  ]);
+
+  const lines = csv.split('\r\n');
+  assert.equal(lines.length, 2);
+  assert.ok(lines[1].includes('ORD-KCB-1041'));
+  assert.ok(lines[1].includes('"42, MG Road, Indiranagar"'));
+  assert.ok(lines[1].includes('"Saffron ""Glow"" Serum × 2; Rose Mist × 1"'));
+  assert.ok(lines[1].includes(',3,ONLINE,Pending Payment,No,2999.00,'));
+});
+
+test('Firestore error classification, sync warning diagnostics, and website order JSON import work accurately', () => {
+  const missingDb = classifyWebsiteFirestoreError(
+    new Error('The database (default) does not exist for project protean-glyph-35v9p')
+  );
+  assert.equal(missingDb.kind, 'missing_database');
+  assert.ok(missingDb.userMessage.includes('not provisioned'));
+
+  const permErr = classifyWebsiteFirestoreError(
+    new Error('FirebaseError: Missing or insufficient permissions (permission-denied)')
+  );
+  assert.equal(permErr.kind, 'permission_denied');
+
+  const warn = buildWebsiteSyncWarning({
+    domain: 'https://kcross-india-store.kcross-net.workers.dev',
+    scope: 'orders',
+    importedCount: 0,
+    apiEndpointAvailable: false,
+    firestoreDatabaseReady: false,
+    firestoreProjectId: 'protean-glyph-35v9p',
+  });
+  assert.ok(warn && warn.includes('protean-glyph-35v9p') && warn.includes('no Cloud Firestore'));
+
+  assert.equal(
+    buildWebsiteSyncWarning({
+      domain: 'https://kcross-india-store.kcross-net.workers.dev',
+      scope: 'orders',
+      importedCount: 2,
+      apiEndpointAvailable: true,
+      firestoreDatabaseReady: true,
+    }),
+    null
+  );
+
+  const singleImport = parseWebsiteOrdersImport(
+    JSON.stringify({
+      orderNumber: 'KC-9001',
+      customerName: 'Aditi Rao',
+      email: 'aditi@example.in',
+      total: 1499,
+      itemsSummary: 'Glow Serum × 1',
+    })
+  );
+  assert.equal(singleImport.valid, true);
+  if (singleImport.valid) {
+    assert.equal(singleImport.orders.length, 1);
+  }
+
+  const batchImport = parseWebsiteOrdersImport(
+    JSON.stringify([
+      { orderNumber: 'KC-9001', total: 1499 },
+      { orderNumber: 'KC-9002', total: 2499 },
+    ])
+  );
+  assert.equal(batchImport.valid, true);
+  if (batchImport.valid) {
+    assert.equal(batchImport.orders.length, 2);
+  }
+
+  assert.equal(parseWebsiteOrdersImport('   ').valid, false);
+  assert.equal(parseWebsiteOrdersImport('{invalid').valid, false);
 });

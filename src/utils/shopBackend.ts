@@ -1,4 +1,4 @@
-import type { OrderStatus, StoreBootstrapPayload } from '../types/store';
+import type { OrderRecord, OrderStatus, StoreBootstrapPayload } from '../types/store';
 
 export const ALLOWED_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   pending_payment: ['paid', 'cancelled'],
@@ -431,4 +431,185 @@ export function generateSqlBackupDump(db: StoreBootstrapPayload): string {
   lines.push('');
   lines.push('COMMIT;');
   return lines.join('\n');
+}
+
+export function escapeCsvField(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const str = String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function generateOrdersCsv(orders: OrderRecord[]): string {
+  const headers = [
+    'Order Number',
+    'Placed At',
+    'Customer Name',
+    'Customer Email',
+    'Phone',
+    'Address',
+    'City',
+    'State',
+    'PIN Code',
+    'Items',
+    'Total Units',
+    'Payment Method',
+    'Status',
+    'Refund Required',
+    'Total (INR)',
+    'Source Website',
+  ];
+
+  const rows = orders.map((order) => {
+    const itemsSummary = order.items
+      .map((item) => `${item.title} × ${item.quantity}`)
+      .join('; ');
+    const totalUnits = order.items.reduce((sum, item) => sum + item.quantity, 0);
+
+    return [
+      order.orderNumber,
+      order.createdAt,
+      order.customerName,
+      order.customerEmail || '',
+      order.phone,
+      order.address,
+      order.city || '',
+      order.state || '',
+      order.postalCode,
+      itemsSummary,
+      totalUnits,
+      order.paymentMethod,
+      formatOrderStatusLabel(order.status),
+      order.refundRequired ? 'Yes' : 'No',
+      Number.isFinite(order.totalAmount) ? order.totalAmount.toFixed(2) : '0.00',
+      order.sourceWebsite || '',
+    ]
+      .map(escapeCsvField)
+      .join(',');
+  });
+
+  return [headers.map(escapeCsvField).join(','), ...rows].join('\r\n');
+}
+
+export function classifyWebsiteFirestoreError(error: unknown): {
+  kind: 'missing_database' | 'permission_denied' | 'offline' | 'unknown';
+  userMessage: string;
+} {
+  const raw = error instanceof Error ? error.message : String(error ?? '');
+  const lower = raw.toLowerCase();
+
+  if (
+    lower.includes('not_found') ||
+    lower.includes('not-found') ||
+    lower.includes('does not exist') ||
+    (lower.includes('database') && lower.includes('not found'))
+  ) {
+    return {
+      kind: 'missing_database',
+      userMessage:
+        'Cloud Firestore (default) database is not provisioned on the website Firebase project yet, so cloud orders cannot be pulled automatically.',
+    };
+  }
+
+  if (
+    lower.includes('permission-denied') ||
+    lower.includes('permission_denied') ||
+    lower.includes('insufficient permissions')
+  ) {
+    return {
+      kind: 'permission_denied',
+      userMessage:
+        'Firestore security rules blocked reading this account path. Sign in with the customer account owner or send orders to the Receiver webhook.',
+    };
+  }
+
+  if (
+    lower.includes('unavailable') ||
+    lower.includes('client is offline') ||
+    lower.includes('network')
+  ) {
+    return {
+      kind: 'offline',
+      userMessage:
+        'Could not reach Cloud Firestore right now (database missing or offline).',
+    };
+  }
+
+  return {
+    kind: 'unknown',
+    userMessage: raw || 'Unable to read website Firestore orders.',
+  };
+}
+
+export function parseWebsiteOrdersImport(
+  rawText: string
+): { valid: true; orders: Array<Record<string, unknown>> } | { valid: false; error: string } {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return { valid: false, error: 'Paste website order JSON before importing.' };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch (err) {
+    return {
+      valid: false,
+      error:
+        err instanceof Error
+          ? `Invalid JSON: ${err.message}`
+          : 'Invalid JSON format.',
+    };
+  }
+
+  if (Array.isArray(parsed)) {
+    const rows = parsed.filter(
+      (item): item is Record<string, unknown> =>
+        Boolean(item && typeof item === 'object' && !Array.isArray(item))
+    );
+    if (rows.length === 0) {
+      return { valid: false, error: 'Order array contains no valid order objects.' };
+    }
+    return { valid: true, orders: rows };
+  }
+
+  if (parsed && typeof parsed === 'object') {
+    const obj = parsed as Record<string, unknown>;
+    if (Array.isArray(obj.orders)) {
+      const rows = obj.orders.filter(
+        (item): item is Record<string, unknown> =>
+          Boolean(item && typeof item === 'object' && !Array.isArray(item))
+      );
+      if (rows.length === 0) {
+        return { valid: false, error: 'The orders array is empty.' };
+      }
+      return { valid: true, orders: rows };
+    }
+    return { valid: true, orders: [obj] };
+  }
+
+  return { valid: false, error: 'Expected a JSON order object or an array of orders.' };
+}
+
+export function buildWebsiteSyncWarning(opts: {
+  domain: string;
+  scope: 'products' | 'pricing' | 'inventory' | 'orders' | 'customers';
+  importedCount: number;
+  apiEndpointAvailable: boolean;
+  firestoreDatabaseReady: boolean | null;
+  firestoreProjectId?: string;
+}): string | null {
+  if (opts.scope !== 'orders' && opts.scope !== 'customers') {
+    return null;
+  }
+  if (opts.importedCount > 0 || opts.apiEndpointAvailable) {
+    return null;
+  }
+  const host = opts.domain.replace(/^https?:\/\//, '');
+  if (opts.firestoreDatabaseReady === false) {
+    return `${host} is a static storefront (no /api/${opts.scope} JSON API) and Firebase project ${opts.firestoreProjectId || 'configured'} has no Cloud Firestore (default) database provisioned yet. Push orders via Webhook Receiver or Import Website Orders.`;
+  }
+  return `${host} does not expose a public /api/${opts.scope} JSON feed (returned HTML). Sign in under Connected Website → Website User Account Order Sync, use Webhook Receiver, or Import Website Orders.`;
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   Copy,
@@ -27,9 +28,11 @@ interface StoreConnectionViewProps {
   connection: StoreConnection;
   websiteFirebaseConfig: WebsiteFirebaseConfig | null;
   websiteFirebaseError: string | null;
+  firestoreDatabaseReady: boolean | null;
   websiteUser: User | null;
   websiteSyncing: boolean;
   websiteSyncStatus: string | null;
+  websiteSyncWarning: string | null;
   onSaveConnection: (patch: Partial<StoreConnection>) => Promise<void>;
   onVerifyConnection: (domain?: string) => Promise<VerifyResult>;
   onDetectWebsiteFirebase: () => Promise<void>;
@@ -43,9 +46,11 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
   connection,
   websiteFirebaseConfig,
   websiteFirebaseError,
+  firestoreDatabaseReady,
   websiteUser,
   websiteSyncing,
   websiteSyncStatus,
+  websiteSyncWarning,
   onSaveConnection,
   onVerifyConnection,
   onDetectWebsiteFirebase,
@@ -436,6 +441,19 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
             className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs font-medium text-red-800"
           >
             {authError || websiteFirebaseError}
+          </div>
+        )}
+
+        {(websiteSyncWarning || firestoreDatabaseReady === false) && (
+          <div
+            role="status"
+            className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2 text-xs text-amber-900"
+          >
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <span>
+              {websiteSyncWarning ||
+                `Firebase project ${websiteFirebaseConfig?.projectId || ''} does not have a Cloud Firestore (default) database provisioned yet, so orders placed on the website cannot be fetched from Firestore. Point the storefront order notify webhook to the Receiver URL above or import orders JSON in Orders.`}
+            </span>
           </div>
         )}
 

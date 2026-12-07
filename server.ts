@@ -28,6 +28,7 @@ import {
   type BulkPriceRule,
 } from './src/utils/pricing';
 import {
+  buildWebsiteSyncWarning,
   canTransitionOrderStatus,
   extractPublicFirebaseConfigFromBundle,
   generateSqlBackupDump,
@@ -39,8 +40,83 @@ import {
 
 const websiteFirebaseCache = new Map<
   string,
-  { config: WebsiteFirebaseConfig; fetchedAt: number }
+  { config: WebsiteFirebaseConfig; firestoreDatabaseReady: boolean | null; fetchedAt: number }
 >();
+
+async function probeFirestoreDatabaseReady(
+  config: WebsiteFirebaseConfig
+): Promise<boolean | null> {
+  try {
+    const dbName = config.firestoreDatabaseId?.trim() || '(default)';
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      config.projectId
+    )}/databases/${encodeURIComponent(dbName)}/documents/test/connection?key=${encodeURIComponent(
+      config.apiKey
+    )}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    if (res.status === 404) {
+      const text = await res.text();
+      if (text.toLowerCase().includes('does not exist') || text.toLowerCase().includes('not_found')) {
+        return false;
+      }
+    }
+    if (res.ok || res.status === 403 || res.status === 401) {
+      return true;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveWebsiteFirebaseInfo(
+  origin: string,
+  forceRefresh = false
+): Promise<{
+  config: WebsiteFirebaseConfig;
+  firestoreDatabaseReady: boolean | null;
+}> {
+  const cached = websiteFirebaseCache.get(origin);
+  if (cached && !forceRefresh && Date.now() - cached.fetchedAt < 10 * 60 * 1000) {
+    return { config: cached.config, firestoreDatabaseReady: cached.firestoreDatabaseReady };
+  }
+
+  const htmlRes = await fetch(origin, { signal: AbortSignal.timeout(6000) });
+  if (!htmlRes.ok) {
+    throw new Error(`Website returned HTTP ${htmlRes.status}.`);
+  }
+  const html = await htmlRes.text();
+  const scriptMatches = Array.from(
+    html.matchAll(/<script[^>]+src=["']([^"']+\.js[^"']*)["']/gi)
+  ).map((m) => m[1]);
+  const bundlePath =
+    scriptMatches.find((src) => src.includes('/assets/index')) ||
+    scriptMatches.find((src) => src.startsWith('/') || src.startsWith(origin));
+  if (!bundlePath) {
+    throw new Error('Could not locate frontend bundle on connected website.');
+  }
+
+  const bundleUrl = bundlePath.startsWith('http')
+    ? bundlePath
+    : `${origin}${bundlePath.startsWith('/') ? '' : '/'}${bundlePath}`;
+  const jsRes = await fetch(bundleUrl, { signal: AbortSignal.timeout(10000) });
+  if (!jsRes.ok) {
+    throw new Error(`Bundle returned HTTP ${jsRes.status}.`);
+  }
+  const bundleText = await jsRes.text();
+  const firebaseConfig = extractPublicFirebaseConfigFromBundle(bundleText);
+  if (!firebaseConfig) {
+    throw new Error('No Firebase web configuration found on the connected website.');
+  }
+
+  const firestoreDatabaseReady = await probeFirestoreDatabaseReady(firebaseConfig);
+  websiteFirebaseCache.set(origin, {
+    config: firebaseConfig,
+    firestoreDatabaseReady,
+    fetchedAt: Date.now(),
+  });
+  return { config: firebaseConfig, firestoreDatabaseReady };
+}
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -1540,6 +1616,35 @@ async function startServer() {
   // --- Inbound Website Order & Customer Receiver Routes ---
   app.post('/api/orders/notify', (req, res) => {
     const db = readDb();
+    if (Array.isArray(req.body)) {
+      let created = 0;
+      let updated = 0;
+      let skipped = 0;
+      for (const row of req.body) {
+        const result = ingestWebsiteOrder(db, row);
+        if (result.ok) {
+          if (result.created) created += 1;
+          else updated += 1;
+        } else {
+          skipped += 1;
+        }
+      }
+      if (created === 0 && updated === 0) {
+        res.status(400).json({ ok: false, error: 'No valid orders found in payload array.' });
+        return;
+      }
+      writeDb(db);
+      res.status(created > 0 ? 201 : 200).json({
+        ok: true,
+        processed: created + updated,
+        created,
+        updated,
+        skipped,
+        db: enrichBootstrap(db),
+      });
+      return;
+    }
+
     const result = ingestWebsiteOrder(db, req.body);
     if (!result.ok) {
       res.status(400).json({ ok: false, error: result.error });
@@ -1557,6 +1662,75 @@ async function startServer() {
       },
       order: result.order,
       customer: result.customer,
+      db: enrichBootstrap(db),
+    });
+  });
+
+  app.post('/api/orders/import-website', (req, res) => {
+    const db = readDb();
+    const body = req.body as { orders?: unknown[]; sourceWebsite?: string } | unknown[];
+    const rows = Array.isArray(body)
+      ? body
+      : body && typeof body === 'object' && Array.isArray(body.orders)
+        ? body.orders
+        : body && typeof body === 'object'
+          ? [body]
+          : [];
+    const fallbackWebsite =
+      !Array.isArray(body) &&
+      body &&
+      typeof body === 'object' &&
+      typeof body.sourceWebsite === 'string' &&
+      body.sourceWebsite.trim()
+        ? body.sourceWebsite.trim()
+        : db.connection.domain;
+
+    let created = 0;
+    let updated = 0;
+    const errors: string[] = [];
+
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') {
+        errors.push('Skipped non-object entry.');
+        continue;
+      }
+      const merged = {
+        ...(row as Record<string, unknown>),
+        sourceWebsite:
+          typeof (row as Record<string, unknown>).sourceWebsite === 'string' &&
+          String((row as Record<string, unknown>).sourceWebsite).trim()
+            ? String((row as Record<string, unknown>).sourceWebsite).trim()
+            : fallbackWebsite,
+      };
+      const result = ingestWebsiteOrder(db, merged);
+      if (result.ok) {
+        if (result.created) created += 1;
+        else updated += 1;
+      } else {
+        errors.push(result.error);
+      }
+    }
+
+    if (created === 0 && updated === 0) {
+      res.status(400).json({
+        ok: false,
+        error: errors[0] || 'No valid website orders found to import.',
+      });
+      return;
+    }
+
+    recordWebhookEvent(
+      db,
+      'website.orders.imported',
+      `Imported ${created + updated} website order(s) (${created} new, ${updated} updated) from ${fallbackWebsite}`
+    );
+    writeDb(db);
+    res.status(created > 0 ? 201 : 200).json({
+      ok: true,
+      processed: created + updated,
+      created,
+      updated,
+      skipped: errors.length,
       db: enrichBootstrap(db),
     });
   });
@@ -1838,52 +2012,19 @@ async function startServer() {
     }
 
     const origin = new URL(rawDomain).origin;
-    const cached = websiteFirebaseCache.get(origin);
-    if (cached && !forceRefresh && Date.now() - cached.fetchedAt < 10 * 60 * 1000) {
-      res.json({ domain: origin, firebaseConfig: cached.config });
-      return;
-    }
-
     try {
-      const htmlRes = await fetch(origin, { signal: AbortSignal.timeout(6000) });
-      if (!htmlRes.ok) {
-        res.status(502).json({ error: `Website returned HTTP ${htmlRes.status}.` });
-        return;
-      }
-      const html = await htmlRes.text();
-      const scriptMatches = Array.from(
-        html.matchAll(/<script[^>]+src=["']([^"']+\.js[^"']*)["']/gi)
-      ).map((m) => m[1]);
-      const bundlePath =
-        scriptMatches.find((src) => src.includes('/assets/index')) ||
-        scriptMatches.find((src) => src.startsWith('/') || src.startsWith(origin));
-      if (!bundlePath) {
-        res.status(404).json({ error: 'Could not locate frontend bundle on connected website.' });
-        return;
-      }
-
-      const bundleUrl = bundlePath.startsWith('http')
-        ? bundlePath
-        : `${origin}${bundlePath.startsWith('/') ? '' : '/'}${bundlePath}`;
-      const jsRes = await fetch(bundleUrl, { signal: AbortSignal.timeout(10000) });
-      if (!jsRes.ok) {
-        res.status(502).json({ error: `Bundle returned HTTP ${jsRes.status}.` });
-        return;
-      }
-      const bundleText = await jsRes.text();
-      const firebaseConfig = extractPublicFirebaseConfigFromBundle(bundleText);
-      if (!firebaseConfig) {
-        res.status(404).json({
-          error: 'No Firebase web configuration found on the connected website.',
-        });
-        return;
-      }
-
-      websiteFirebaseCache.set(origin, { config: firebaseConfig, fetchedAt: Date.now() });
-      res.json({ domain: origin, firebaseConfig });
-    } catch {
+      const info = await resolveWebsiteFirebaseInfo(origin, forceRefresh);
+      res.json({
+        domain: origin,
+        firebaseConfig: info.config,
+        firestoreDatabaseReady: info.firestoreDatabaseReady,
+      });
+    } catch (err) {
       res.status(502).json({
-        error: `Unable to read Firebase configuration from ${origin}.`,
+        error:
+          err instanceof Error
+            ? err.message
+            : `Unable to read Firebase configuration from ${origin}.`,
       });
     }
   });
@@ -2087,15 +2228,29 @@ async function startServer() {
 
     let importedOrders = 0;
     let importedCustomers = 0;
+    let apiEndpointAvailable = true;
+    let firestoreDatabaseReady: boolean | null = null;
+    let firestoreProjectId: string | undefined;
+
     if (reachable && (scope === 'orders' || scope === 'customers')) {
       const origin = new URL(targetDomain).origin;
+      try {
+        const fbInfo = await resolveWebsiteFirebaseInfo(origin);
+        firestoreDatabaseReady = fbInfo.firestoreDatabaseReady;
+        firestoreProjectId = fbInfo.config.projectId;
+      } catch {
+        // Optional Firebase probe
+      }
+
       if (scope === 'orders') {
+        apiEndpointAvailable = false;
         try {
           const ordRes = await fetch(`${origin}/api/orders`, {
             signal: AbortSignal.timeout(3000),
           });
           const ct = ordRes.headers.get('content-type') || '';
           if (ordRes.ok && ct.includes('application/json')) {
+            apiEndpointAvailable = true;
             const payload = (await ordRes.json()) as
               | unknown[]
               | { orders?: unknown[]; items?: unknown[] };
@@ -2116,12 +2271,14 @@ async function startServer() {
         }
       }
       if (scope === 'customers') {
+        apiEndpointAvailable = false;
         try {
           const custRes = await fetch(`${origin}/api/customers`, {
             signal: AbortSignal.timeout(3000),
           });
           const ct = custRes.headers.get('content-type') || '';
           if (custRes.ok && ct.includes('application/json')) {
+            apiEndpointAvailable = true;
             const payload = (await custRes.json()) as
               | unknown[]
               | { customers?: unknown[]; items?: unknown[] };
@@ -2169,6 +2326,14 @@ async function startServer() {
     db.connection.syncStatus = reachable ? 'connected' : 'paused';
     const orderCount = db.orders.length;
     const customerCount = db.customers.length;
+    const warning = buildWebsiteSyncWarning({
+      domain: targetDomain,
+      scope,
+      importedCount: scope === 'orders' ? importedOrders : importedCustomers,
+      apiEndpointAvailable,
+      firestoreDatabaseReady,
+      firestoreProjectId,
+    });
 
     const eventName =
       scope === 'inventory'
@@ -2181,8 +2346,9 @@ async function startServer() {
               ? 'customers.synced'
               : 'catalog.synced';
 
-    const summaryText =
-      scope === 'inventory'
+    const summaryText = warning
+      ? warning
+      : scope === 'inventory'
         ? `Synced ${inStockSkus} in-stock SKUs (${totalUnits} units) with ${targetDomain} (HTTP ${statusCode})`
         : scope === 'pricing'
           ? `Synced ${activeProducts} active INR prices with ${targetDomain} (HTTP ${statusCode})`
@@ -2211,6 +2377,10 @@ async function startServer() {
       customerCount,
       importedOrders,
       importedCustomers,
+      apiEndpointAvailable,
+      firestoreDatabaseReady,
+      firestoreProjectId,
+      warning,
       statusCode,
       latencyMs,
       domain: targetDomain,
