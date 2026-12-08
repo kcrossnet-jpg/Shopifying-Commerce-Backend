@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildFirestoreSetupUrl,
+  buildStorefrontExtractorScript,
   buildWebsiteSyncWarning,
   canTransitionOrderStatus,
   classifyWebsiteFirestoreError,
@@ -327,6 +329,22 @@ test('Firestore error classification, sync warning diagnostics, and website orde
   });
   assert.ok(warn && warn.includes('protean-glyph-35v9p') && warn.includes('no Cloud Firestore'));
 
+  const mismatchWarn = buildWebsiteSyncWarning({
+    domain: 'https://kcross-india-store.kcross-net.workers.dev',
+    scope: 'orders',
+    importedCount: 0,
+    apiEndpointAvailable: false,
+    firestoreDatabaseReady: true,
+    firestoreProjectId: 'protean-glyph-35v9p',
+    firestoreDatabaseId: 'ai-studio-kcrossindiastore-38a9aa78-ebf4-46d3-97b9-77d621ff37a0',
+    storefrontBundleMissingDbId: true,
+  });
+  assert.ok(
+    mismatchWarn &&
+      mismatchWarn.includes('ai-studio-kcrossindiastore-38a9aa78-ebf4-46d3-97b9-77d621ff37a0') &&
+      mismatchWarn.includes('localStorage')
+  );
+
   assert.equal(
     buildWebsiteSyncWarning({
       domain: 'https://kcross-india-store.kcross-net.workers.dev',
@@ -365,6 +383,14 @@ test('Firestore error classification, sync warning diagnostics, and website orde
 
   assert.equal(parseWebsiteOrdersImport('   ').valid, false);
   assert.equal(parseWebsiteOrdersImport('{invalid').valid, false);
+
+  assert.equal(
+    buildFirestoreSetupUrl('protean-glyph-35v9p'),
+    'https://console.cloud.google.com/datastore/setup?project=protean-glyph-35v9p'
+  );
+  const script = buildStorefrontExtractorScript('https://example.com/api/orders/import-website');
+  assert.ok(script.includes('bf_orders::'));
+  assert.ok(script.includes('https://example.com/api/orders/import-website'));
 });
 
 test('Tax Invoice PDF generator formats filenames, COD/prepaid fields, and multi-page layouts cleanly', () => {

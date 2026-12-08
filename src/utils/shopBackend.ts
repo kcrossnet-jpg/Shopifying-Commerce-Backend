@@ -287,6 +287,9 @@ export function normalizeWebsiteOrderPayload(
   };
 }
 
+export const DEFAULT_FIRESTORE_DATABASE_ID =
+  'ai-studio-kcrossindiastore-38a9aa78-ebf4-46d3-97b9-77d621ff37a0';
+
 export interface WebsiteFirebaseConfig {
   apiKey: string;
   authDomain: string;
@@ -593,6 +596,17 @@ export function parseWebsiteOrdersImport(
   return { valid: false, error: 'Expected a JSON order object or an array of orders.' };
 }
 
+export function buildFirestoreSetupUrl(projectId?: string | null): string {
+  const clean = projectId?.trim();
+  if (!clean) return 'https://console.cloud.google.com/datastore/setup';
+  return `https://console.cloud.google.com/datastore/setup?project=${encodeURIComponent(clean)}`;
+}
+
+export function buildStorefrontExtractorScript(importUrl: string): string {
+  const safeUrl = JSON.stringify(importUrl);
+  return `(() => { const orders = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && (k === 'bf_orders' || k.startsWith('bf_orders::'))) { try { const parsed = JSON.parse(localStorage.getItem(k) || '[]'); if (Array.isArray(parsed)) orders.push(...parsed); else if (parsed && Array.isArray(parsed.orders)) orders.push(...parsed.orders); } catch {} } } if (!orders.length) { console.warn('No storefront orders found in localStorage (bf_orders::*).'); return; } fetch(${safeUrl}, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orders, sourceWebsite: location.origin }) }).then(r => r.json()).then(d => console.log('Synced orders to Shopifying:', d)).catch(e => console.error('Sync failed:', e)); })()`;
+}
+
 export function buildWebsiteSyncWarning(opts: {
   domain: string;
   scope: 'products' | 'pricing' | 'inventory' | 'orders' | 'customers';
@@ -600,6 +614,8 @@ export function buildWebsiteSyncWarning(opts: {
   apiEndpointAvailable: boolean;
   firestoreDatabaseReady: boolean | null;
   firestoreProjectId?: string;
+  firestoreDatabaseId?: string;
+  storefrontBundleMissingDbId?: boolean;
 }): string | null {
   if (opts.scope !== 'orders' && opts.scope !== 'customers') {
     return null;
@@ -608,8 +624,12 @@ export function buildWebsiteSyncWarning(opts: {
     return null;
   }
   const host = opts.domain.replace(/^https?:\/\//, '');
+  const dbLabel = opts.firestoreDatabaseId?.trim() || '(default)';
   if (opts.firestoreDatabaseReady === false) {
-    return `${host} is a static storefront (no /api/${opts.scope} JSON API) and Firebase project ${opts.firestoreProjectId || 'configured'} has no Cloud Firestore (default) database provisioned yet. Push orders via Webhook Receiver or Import Website Orders.`;
+    return `${host} is a static storefront (no /api/${opts.scope} JSON API) and Firebase project ${opts.firestoreProjectId || 'configured'} has no Cloud Firestore (${dbLabel}) database provisioned yet. Create Firestore or sync orders via Browser Sync Script / Import Website Orders.`;
+  }
+  if (opts.firestoreDatabaseReady === true && opts.storefrontBundleMissingDbId) {
+    return `Firestore database ${dbLabel} is active on ${opts.firestoreProjectId || 'configured'}, but ${host} is currently built with an empty firestoreDatabaseId ("") so placed storefront orders remain in browser localStorage (0 rows in Firestore). Use the Browser Sync Script or Import Website Orders to pull them here.`;
   }
   return `${host} does not expose a public /api/${opts.scope} JSON feed (returned HTML). Sign in under Connected Website → Website User Account Order Sync, use Webhook Receiver, or Import Website Orders.`;
 }

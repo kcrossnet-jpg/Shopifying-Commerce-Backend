@@ -130,26 +130,38 @@ export default function App() {
     };
   }, [loadBootstrap]);
 
-  const detectWebsiteFirebaseConfig = useCallback(async (domain?: string) => {
-    try {
-      const qs = domain ? `?domain=${encodeURIComponent(domain)}` : '';
-      const res = await fetch(`/api/connection/website-firebase-config${qs}`);
-      const json = await res.json();
-      if (!res.ok || !json.firebaseConfig) {
-        setWebsiteFirebaseError(
-          json.error || 'Could not detect website Firebase configuration.'
-        );
-        return;
+  const detectWebsiteFirebaseConfig = useCallback(
+    async (domain?: string, forceRefresh = false) => {
+      try {
+        const params = new URLSearchParams();
+        if (domain) params.set('domain', domain);
+        if (forceRefresh) params.set('refresh', '1');
+        const qs = params.toString() ? `?${params.toString()}` : '';
+        const res = await fetch(`/api/connection/website-firebase-config${qs}`);
+        const json = await res.json();
+        if (!res.ok || !json.firebaseConfig) {
+          setWebsiteFirebaseError(
+            json.error || 'Could not detect website Firebase configuration.'
+          );
+          return;
+        }
+        setWebsiteFirebaseConfig(json.firebaseConfig as WebsiteFirebaseConfig);
+        if (
+          typeof json.firestoreDatabaseReady === 'boolean' ||
+          json.firestoreDatabaseReady === null
+        ) {
+          setFirestoreDatabaseReady(json.firestoreDatabaseReady);
+          if (json.firestoreDatabaseReady === true) {
+            setWebsiteSyncWarning(null);
+          }
+        }
+        setWebsiteFirebaseError(null);
+      } catch {
+        setWebsiteFirebaseError('Could not reach backend to inspect website auth config.');
       }
-      setWebsiteFirebaseConfig(json.firebaseConfig as WebsiteFirebaseConfig);
-      if (typeof json.firestoreDatabaseReady === 'boolean' || json.firestoreDatabaseReady === null) {
-        setFirestoreDatabaseReady(json.firestoreDatabaseReady);
-      }
-      setWebsiteFirebaseError(null);
-    } catch {
-      setWebsiteFirebaseError('Could not reach backend to inspect website auth config.');
-    }
-  }, []);
+    },
+    []
+  );
 
   const currentDomain = data?.connection.domain;
   useEffect(() => {
@@ -442,6 +454,9 @@ export default function App() {
       throw new Error(json.error || 'Failed to update connection.');
     }
     setData(json.db);
+    if (patch.firestoreDatabaseId !== undefined || patch.domain !== undefined) {
+      await detectWebsiteFirebaseConfig(json.connection?.domain || data?.connection.domain, true);
+    }
   };
 
   const handleVerifyConnection = async (domain?: string) => {
@@ -838,8 +853,11 @@ export default function App() {
                   storeName={connectedStoreName}
                   syncStatus={data.connection.syncStatus}
                   syncWarning={websiteSyncWarning}
+                  firestoreProjectId={websiteFirebaseConfig?.projectId || 'protean-glyph-35v9p'}
+                  firestoreDatabaseReady={firestoreDatabaseReady}
                   focusOrderId={focusOrderId}
                   onClearFocusOrder={() => setFocusOrderId(null)}
+                  onDismissSyncWarning={() => setWebsiteSyncWarning(null)}
                   onUpdateOrderStatus={handleUpdateOrderStatus}
                   onCreateOrder={handleCreateOrder}
                   onImportWebsiteOrders={handleImportWebsiteOrders}
@@ -860,16 +878,20 @@ export default function App() {
                   connectedDomain={connectedDomain}
                   syncStatus={data.connection.syncStatus}
                   syncWarning={websiteSyncWarning}
+                  firestoreProjectId={websiteFirebaseConfig?.projectId || 'protean-glyph-35v9p'}
+                  firestoreDatabaseReady={firestoreDatabaseReady}
                   focusCustomerId={focusCustomerId}
                   focusCustomerEmail={focusCustomerEmail}
                   onClearFocusCustomer={() => {
                     setFocusCustomerId(null);
                     setFocusCustomerEmail(null);
                   }}
+                  onDismissSyncWarning={() => setWebsiteSyncWarning(null)}
                   onCreateCustomer={handleCreateCustomer}
                   onUpdateCustomer={handleUpdateCustomer}
                   onSyncWebsite={handleSyncWebsite}
                   onOpenConnectedWebsite={() => setActiveTab('connection')}
+                  onOpenOrders={() => setActiveTab('orders')}
                   onInspectOrder={(orderId) => {
                     setFocusOrderId(orderId);
                     setActiveTab('orders');
@@ -889,8 +911,8 @@ export default function App() {
                   websiteSyncWarning={websiteSyncWarning}
                   onSaveConnection={handleSaveConnection}
                   onVerifyConnection={handleVerifyConnection}
-                  onDetectWebsiteFirebase={() =>
-                    detectWebsiteFirebaseConfig(data.connection.domain)
+                  onDetectWebsiteFirebase={(forceRefresh = true) =>
+                    detectWebsiteFirebaseConfig(data.connection.domain, forceRefresh)
                   }
                   onWebsiteEmailSignIn={handleWebsiteEmailSignIn}
                   onWebsiteGoogleSignIn={handleWebsiteGoogleSignIn}

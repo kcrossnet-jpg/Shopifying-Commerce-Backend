@@ -14,7 +14,11 @@ import {
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type { StoreConnection } from '../types/store';
-import type { WebsiteFirebaseConfig } from '../utils/shopBackend';
+import {
+  buildFirestoreSetupUrl,
+  buildStorefrontExtractorScript,
+  type WebsiteFirebaseConfig,
+} from '../utils/shopBackend';
 
 interface VerifyResult {
   reachable: boolean;
@@ -35,7 +39,7 @@ interface StoreConnectionViewProps {
   websiteSyncWarning: string | null;
   onSaveConnection: (patch: Partial<StoreConnection>) => Promise<void>;
   onVerifyConnection: (domain?: string) => Promise<VerifyResult>;
-  onDetectWebsiteFirebase: () => Promise<void>;
+  onDetectWebsiteFirebase: (forceRefresh?: boolean) => Promise<void>;
   onWebsiteEmailSignIn: (email: string, password: string) => Promise<void>;
   onWebsiteGoogleSignIn: () => Promise<void>;
   onWebsiteSyncNow: () => Promise<void>;
@@ -64,9 +68,13 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
     connection.tagline || 'India Beauty Commerce'
   );
   const [domain, setDomain] = useState(connection.domain);
+  const [firestoreDatabaseId, setFirestoreDatabaseId] = useState(
+    connection.firestoreDatabaseId || ''
+  );
   const [autoSync, setAutoSync] = useState(connection.autoSyncStorefront);
   const [saving, setSaving] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const [checkingFirestore, setCheckingFirestore] = useState(false);
   const [verifyInfo, setVerifyInfo] = useState<VerifyResult | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -76,6 +84,7 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
   );
   const [frameKey, setFrameKey] = useState(0);
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
+  const [copiedSyncScript, setCopiedSyncScript] = useState(false);
 
   const [accountEmail, setAccountEmail] = useState('');
   const [accountPassword, setAccountPassword] = useState('');
@@ -86,6 +95,11 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
     typeof window !== 'undefined'
       ? `${window.location.origin}/api/orders/notify`
       : '/api/orders/notify';
+  const importOrdersEndpoint =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/api/orders/import-website`
+      : '/api/orders/import-website';
+  const extractorScript = buildStorefrontExtractorScript(importOrdersEndpoint);
 
   const handleCopyReceiver = async () => {
     try {
@@ -97,10 +111,30 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
     }
   };
 
+  const handleCopySyncScript = async () => {
+    try {
+      await navigator.clipboard.writeText(extractorScript);
+      setCopiedSyncScript(true);
+      setTimeout(() => setCopiedSyncScript(false), 2000);
+    } catch {
+      // Clipboard blocked in restricted context
+    }
+  };
+
+  const handleRecheckFirestore = async () => {
+    setCheckingFirestore(true);
+    try {
+      await onDetectWebsiteFirebase(true);
+    } finally {
+      setCheckingFirestore(false);
+    }
+  };
+
   useEffect(() => {
     setStoreName(connection.storeName);
     setTagline(connection.tagline || 'India Beauty Commerce');
     setDomain(connection.domain);
+    setFirestoreDatabaseId(connection.firestoreDatabaseId || '');
     setAutoSync(connection.autoSyncStorefront);
   }, [connection]);
 
@@ -114,6 +148,7 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
         storeName,
         tagline,
         domain,
+        firestoreDatabaseId,
         autoSyncStorefront: autoSync,
       });
       setFrameKey((k) => k + 1);
@@ -260,7 +295,7 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_1.6fr] gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
             <label
               htmlFor="conn-store-name"
@@ -307,6 +342,22 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
               value={domain}
               onChange={(e) => setDomain(e.target.value)}
               placeholder="https://kcross-india-store.kcross-net.workers.dev"
+              className="w-full h-10 px-3 text-sm font-mono bg-white border border-stone-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-900/20"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="conn-firestore-db"
+              className="block text-xs font-medium text-zinc-800 mb-1.5"
+            >
+              Firestore Database ID (optional)
+            </label>
+            <input
+              id="conn-firestore-db"
+              type="text"
+              value={firestoreDatabaseId}
+              onChange={(e) => setFirestoreDatabaseId(e.target.value)}
+              placeholder="(default) or custom DB ID"
               className="w-full h-10 px-3 text-sm font-mono bg-white border border-stone-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-900/20"
             />
           </div>
@@ -421,13 +472,40 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
           </div>
 
           {websiteFirebaseConfig ? (
-            <span className="text-xs font-mono text-stone-500">
-              Project: {websiteFirebaseConfig.projectId}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-mono text-stone-600">
+                Project: {websiteFirebaseConfig.projectId}
+                {websiteFirebaseConfig.firestoreDatabaseId
+                  ? ` · DB: ${websiteFirebaseConfig.firestoreDatabaseId}`
+                  : ' · DB: (default)'}
+              </span>
+              {firestoreDatabaseReady === true && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 whitespace-nowrap">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Firestore Active</span>
+                </span>
+              )}
+              {firestoreDatabaseReady === false && (
+                <span className="text-xs font-medium text-amber-700 whitespace-nowrap">
+                  · DB Missing
+                </span>
+              )}
+              <button
+                type="button"
+                disabled={checkingFirestore}
+                onClick={handleRecheckFirestore}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-md transition-colors disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`w-3 h-3 ${checkingFirestore ? 'animate-spin' : ''}`}
+                />
+                <span>{checkingFirestore ? 'Checking...' : 'Re-check Firestore'}</span>
+              </button>
+            </div>
           ) : (
             <button
               type="button"
-              onClick={onDetectWebsiteFirebase}
+              onClick={() => onDetectWebsiteFirebase(true)}
               className="px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors"
             >
               Detect Website Auth
@@ -447,13 +525,47 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
         {(websiteSyncWarning || firestoreDatabaseReady === false) && (
           <div
             role="status"
-            className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2 text-xs text-amber-900"
+            className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-xs text-amber-900"
           >
-            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-            <span>
-              {websiteSyncWarning ||
-                `Firebase project ${websiteFirebaseConfig?.projectId || ''} does not have a Cloud Firestore (default) database provisioned yet, so orders placed on the website cannot be fetched from Firestore. Point the storefront order notify webhook to the Receiver URL above or import orders JSON in Orders.`}
-            </span>
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <span>
+                {websiteSyncWarning ||
+                  `Firebase project ${websiteFirebaseConfig?.projectId || 'protean-glyph-35v9p'} does not have a Cloud Firestore (${connection.firestoreDatabaseId?.trim() || '(default)'}) database provisioned yet, so orders placed on the website cannot be fetched from Firestore. Create Firestore or sync website localStorage orders directly with the 1-Click Sync Script.`}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0 self-start lg:self-auto">
+              {firestoreDatabaseReady === false && (
+                <a
+                  href={buildFirestoreSetupUrl(
+                    websiteFirebaseConfig?.projectId || 'protean-glyph-35v9p'
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-amber-950 bg-white border border-amber-300 hover:bg-amber-100/60 rounded-md whitespace-nowrap"
+                >
+                  <span>Create Firestore DB</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={handleCopySyncScript}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-md whitespace-nowrap"
+              >
+                {copiedSyncScript ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Copied Sync Script</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy Browser Sync Script</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         )}
 

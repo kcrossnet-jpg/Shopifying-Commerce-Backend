@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
+  Copy,
   Download,
   ExternalLink,
   Eye,
@@ -23,6 +25,8 @@ import type {
 } from '../types/store';
 import { formatINR } from '../utils/pricing';
 import {
+  buildFirestoreSetupUrl,
+  buildStorefrontExtractorScript,
   formatOrderStatusLabel,
   generateOrdersCsv,
   getAllowedOrderTransitions,
@@ -63,8 +67,11 @@ interface OrdersViewProps {
   storeName?: string;
   syncStatus?: 'connected' | 'paused';
   syncWarning?: string | null;
+  firestoreProjectId?: string;
+  firestoreDatabaseReady?: boolean | null;
   focusOrderId?: string | null;
   onClearFocusOrder?: () => void;
+  onDismissSyncWarning?: () => void;
   onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
   onCreateOrder: (payload: CreateOrderInput) => Promise<void>;
   onImportWebsiteOrders?: (
@@ -107,8 +114,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   storeName = 'kcross india store',
   syncStatus = 'connected',
   syncWarning = null,
+  firestoreProjectId,
+  firestoreDatabaseReady = null,
   focusOrderId,
   onClearFocusOrder,
+  onDismissSyncWarning,
   onUpdateOrderStatus,
   onCreateOrder,
   onImportWebsiteOrders,
@@ -133,6 +143,16 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const [importJsonText, setImportJsonText] = useState('');
   const [importingOrders, setImportingOrders] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const [copiedScript, setCopiedScript] = useState(false);
+
+  const storefrontImportUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/api/orders/import-website`
+      : '/api/orders/import-website';
+  const extractorScript = useMemo(
+    () => buildStorefrontExtractorScript(storefrontImportUrl),
+    [storefrontImportUrl]
+  );
 
   // Create order modal state
   const [createOpen, setCreateOpen] = useState(false);
@@ -373,6 +393,32 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     }
   };
 
+  const handleCopySyncScript = async () => {
+    try {
+      await navigator.clipboard.writeText(extractorScript);
+      setCopiedScript(true);
+      setTimeout(() => setCopiedScript(false), 2000);
+    } catch {
+      // Clipboard blocked in restricted context
+    }
+  };
+
+  const handleOrdersFileUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setImportJsonText(text);
+      setImportError(null);
+    } catch {
+      setImportError('Could not read the selected JSON file.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   const handleExportCsv = () => {
     const csv = generateOrdersCsv(filteredOrders);
     const blob = new Blob([`\uFEFF${csv}`], {
@@ -530,24 +576,47 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       {syncWarning && (
         <div
           role="status"
-          className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-amber-900"
+          className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-xs text-amber-900"
         >
           <div className="flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
             <span>{syncWarning}</span>
           </div>
-          {onImportWebsiteOrders && (
-            <button
-              type="button"
-              onClick={() => {
-                setImportError(null);
-                setImportOpen(true);
-              }}
-              className="px-3 py-1.5 text-xs font-medium text-amber-950 bg-white border border-amber-300 hover:bg-amber-100/60 rounded-md whitespace-nowrap self-start sm:self-auto"
-            >
-              Import Orders JSON
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2 shrink-0 self-start lg:self-auto">
+            {firestoreDatabaseReady === false && firestoreProjectId && (
+              <a
+                href={buildFirestoreSetupUrl(firestoreProjectId)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-amber-950 bg-white border border-amber-300 hover:bg-amber-100/60 rounded-md whitespace-nowrap"
+              >
+                <span>Create Firestore DB</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+            {onImportWebsiteOrders && (
+              <button
+                type="button"
+                onClick={() => {
+                  setImportError(null);
+                  setImportOpen(true);
+                }}
+                className="px-3 py-1.5 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-md whitespace-nowrap"
+              >
+                Import / Sync Script
+              </button>
+            )}
+            {onDismissSyncWarning && (
+              <button
+                type="button"
+                onClick={onDismissSyncWarning}
+                aria-label="Dismiss sync warning"
+                className="p-1.5 text-amber-800 hover:text-amber-950 hover:bg-amber-100/80 rounded-md"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -1330,12 +1399,12 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       {/* Import Website Orders Modal */}
       {importOpen && (
         <div
-          className="fixed inset-0 z-50 bg-zinc-950/45 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-zinc-950/45 flex items-center justify-center p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="import-orders-title"
         >
-          <div className="bg-white border border-stone-200 rounded-xl w-full max-w-xl shadow-xl overflow-hidden">
+          <div className="bg-white border border-stone-200 rounded-xl w-full max-w-2xl max-h-[92vh] flex flex-col shadow-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between gap-4">
               <div>
                 <h2
@@ -1345,7 +1414,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   Import Orders from Website
                 </h2>
                 <p className="text-xs text-stone-500">
-                  Paste single order JSON or localStorage <code className="font-mono">bf_orders::...</code> array from {connectedDomain}
+                  Pull placed <code className="font-mono">bf_orders::...</code> orders from {connectedDomain} via 1-Click Sync Script or JSON import
                 </p>
               </div>
               <button
@@ -1358,51 +1427,105 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleImportSubmit} className="p-5 space-y-4">
-              {importError && (
-                <div
-                  role="alert"
-                  className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs font-medium text-red-800"
-                >
-                  {importError}
+            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+              {/* Option A: 1-Click Storefront Browser Sync Script */}
+              <div className="bg-stone-50 border border-stone-200 rounded-lg p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-zinc-900">
+                      Option A · 1-Click Storefront Browser Sync Script
+                    </div>
+                    <p className="text-[11px] text-stone-600 mt-0.5">
+                      Open{' '}
+                      <span className="font-mono">{connectedDomain.replace(/^https?:\/\//, '')}</span>, press{' '}
+                      <kbd className="px-1 py-0.5 bg-white border border-stone-200 rounded text-[10px]">F12</kbd> → Console, paste this script and press Enter to sync all placed local orders directly here.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopySyncScript}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-800 bg-white border border-stone-200 hover:bg-stone-100 rounded-md whitespace-nowrap shrink-0"
+                  >
+                    {copiedScript ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>Copied Script</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy Sync Script</span>
+                      </>
+                    )}
+                  </button>
                 </div>
-              )}
+                <pre className="p-2.5 bg-white border border-stone-200 rounded-md text-[11px] font-mono text-zinc-700 overflow-x-auto max-h-24 whitespace-pre-wrap break-all">
+                  {extractorScript}
+                </pre>
+              </div>
 
-              <div>
-                <label
-                  htmlFor="website-orders-json"
-                  className="block text-xs font-medium text-zinc-800 mb-1.5"
-                >
-                  Website Order(s) JSON
-                </label>
+              {/* Option B: JSON File or Paste */}
+              <form onSubmit={handleImportSubmit} className="space-y-3">
+                {importError && (
+                  <div
+                    role="alert"
+                    className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs font-medium text-red-800"
+                  >
+                    {importError}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="website-orders-json"
+                    className="text-xs font-semibold text-zinc-900"
+                  >
+                    Option B · Upload JSON File or Paste Order(s) JSON
+                  </label>
+                  <label
+                    htmlFor="website-orders-file"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-md cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Load .json File</span>
+                    <input
+                      id="website-orders-file"
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={handleOrdersFileUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+
                 <textarea
                   id="website-orders-json"
-                  rows={8}
+                  rows={7}
                   required
                   value={importJsonText}
                   onChange={(e) => setImportJsonText(e.target.value)}
                   placeholder='[{"orderNumber":"BF-123456","customerName":"Aarav Sharma","email":"aarav@example.in","total":1899,"paymentMethod":"UPI","itemsSummary":"Kumkumadi Serum × 1"}]'
                   className="w-full p-3 text-xs font-mono bg-stone-50 border border-stone-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-900/20"
                 />
-              </div>
 
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setImportOpen(false)}
-                  className="px-4 py-2 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={importingOrders}
-                  className="px-4 py-2 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg disabled:opacity-50"
-                >
-                  {importingOrders ? 'Importing...' : 'Import Orders & Customers'}
-                </button>
-              </div>
-            </form>
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setImportOpen(false)}
+                    className="px-4 py-2 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={importingOrders}
+                    className="px-4 py-2 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg disabled:opacity-50"
+                  >
+                    {importingOrders ? 'Importing...' : 'Import Orders & Customers'}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         </div>
       )}

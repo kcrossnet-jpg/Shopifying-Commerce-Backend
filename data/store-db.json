@@ -12,12 +12,21 @@
     "currency": "INR",
     "apiKey": "kcb_live_84f9e2c1a7b34092d11e",
     "webhookUrl": "https://kcross-india-store.kcross-net.workers.dev/api/orders/notify",
+    "firestoreDatabaseId": "ai-studio-kcrossindiastore-38a9aa78-ebf4-46d3-97b9-77d621ff37a0",
     "webhookEnabled": true,
     "autoSyncStorefront": true,
-    "lastSyncAt": "2026-12-07T10:26:53.428Z",
+    "lastSyncAt": "2026-12-08T08:46:09.974Z",
     "syncStatus": "connected"
   },
   "webhookLogs": [
+    {
+      "id": "wh_aefd10ee",
+      "event": "orders.synced",
+      "payloadSummary": "kcross-india-store.kcross-net.workers.dev is a static storefront (no /api/orders JSON API) and Firebase project protean-glyph-35v9p has no Cloud Firestore (default) database provisioned yet. Push orders via Webhook Receiver or Import Website Orders.",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-12-08T08:46:09.974Z"
+    },
     {
       "id": "wh_1fbe3e5b",
       "event": "backup.restored",

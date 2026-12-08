@@ -12,7 +12,10 @@ import {
 } from 'lucide-react';
 import type { CustomerRecord, OrderRecord } from '../types/store';
 import { formatINR } from '../utils/pricing';
-import { formatOrderStatusLabel } from '../utils/shopBackend';
+import {
+  buildFirestoreSetupUrl,
+  formatOrderStatusLabel,
+} from '../utils/shopBackend';
 
 export interface CustomerFormInput {
   name: string;
@@ -31,9 +34,12 @@ interface CustomersViewProps {
   connectedDomain: string;
   syncStatus?: 'connected' | 'paused';
   syncWarning?: string | null;
+  firestoreProjectId?: string;
+  firestoreDatabaseReady?: boolean | null;
   focusCustomerId?: string | null;
   focusCustomerEmail?: string | null;
   onClearFocusCustomer?: () => void;
+  onDismissSyncWarning?: () => void;
   onCreateCustomer: (payload: CustomerFormInput) => Promise<void>;
   onUpdateCustomer: (
     customerId: string,
@@ -41,6 +47,7 @@ interface CustomersViewProps {
   ) => Promise<void>;
   onSyncWebsite?: (scope: 'customers') => Promise<void>;
   onOpenConnectedWebsite?: () => void;
+  onOpenOrders?: () => void;
   onInspectOrder?: (orderId: string) => void;
 }
 
@@ -50,13 +57,17 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   connectedDomain,
   syncStatus = 'connected',
   syncWarning = null,
+  firestoreProjectId,
+  firestoreDatabaseReady = null,
   focusCustomerId,
   focusCustomerEmail,
   onClearFocusCustomer,
+  onDismissSyncWarning,
   onCreateCustomer,
   onUpdateCustomer,
   onSyncWebsite,
   onOpenConnectedWebsite,
+  onOpenOrders,
   onInspectOrder,
 }) => {
   const [search, setSearch] = useState('');
@@ -289,10 +300,44 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
       {syncWarning && (
         <div
           role="status"
-          className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2 text-xs text-amber-900"
+          className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-xs text-amber-900"
         >
-          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-          <span>{syncWarning}</span>
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <span>{syncWarning}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0 self-start lg:self-auto">
+            {firestoreDatabaseReady === false && firestoreProjectId && (
+              <a
+                href={buildFirestoreSetupUrl(firestoreProjectId)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-amber-950 bg-white border border-amber-300 hover:bg-amber-100/60 rounded-md whitespace-nowrap"
+              >
+                <span>Create Firestore DB</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+            {onOpenOrders && (
+              <button
+                type="button"
+                onClick={onOpenOrders}
+                className="px-3 py-1.5 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-md whitespace-nowrap"
+              >
+                Import in Orders
+              </button>
+            )}
+            {onDismissSyncWarning && (
+              <button
+                type="button"
+                onClick={onDismissSyncWarning}
+                aria-label="Dismiss sync warning"
+                className="p-1.5 text-amber-800 hover:text-amber-950 hover:bg-amber-100/80 rounded-md"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       )}
 

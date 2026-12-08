@@ -92,9 +92,8 @@ export function getWebsiteFirebaseServices(config: WebsiteFirebaseConfig): {
       appName
     );
   const auth = getAuth(app);
-  const db = config.firestoreDatabaseId
-    ? getFirestore(app, config.firestoreDatabaseId)
-    : getFirestore(app);
+  const trimmedDbId = config.firestoreDatabaseId?.trim();
+  const db = trimmedDbId ? getFirestore(app, trimmedDbId) : getFirestore(app);
   return { app, auth, db };
 }
 

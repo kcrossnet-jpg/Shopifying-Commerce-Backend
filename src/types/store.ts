@@ -116,6 +116,7 @@ export interface StoreConnection {
   tagline?: string;
   domain: string;
   backupBackendUrl?: string;
+  firestoreDatabaseId?: string;
   currency: 'INR';
   apiKey: string;
   webhookUrl: string;

@@ -30,6 +30,7 @@ import {
 import {
   buildWebsiteSyncWarning,
   canTransitionOrderStatus,
+  DEFAULT_FIRESTORE_DATABASE_ID,
   extractPublicFirebaseConfigFromBundle,
   generateSqlBackupDump,
   inrToPaise,
@@ -44,7 +45,12 @@ import {
 
 const websiteFirebaseCache = new Map<
   string,
-  { config: WebsiteFirebaseConfig; firestoreDatabaseReady: boolean | null; fetchedAt: number }
+  {
+    config: WebsiteFirebaseConfig;
+    firestoreDatabaseReady: boolean | null;
+    storefrontBundleMissingDbId: boolean;
+    fetchedAt: number;
+  }
 >();
 
 async function probeFirestoreDatabaseReady(
@@ -75,14 +81,22 @@ async function probeFirestoreDatabaseReady(
 
 async function resolveWebsiteFirebaseInfo(
   origin: string,
-  forceRefresh = false
+  forceRefresh = false,
+  overrideDatabaseId = ''
 ): Promise<{
   config: WebsiteFirebaseConfig;
   firestoreDatabaseReady: boolean | null;
+  storefrontBundleMissingDbId: boolean;
 }> {
-  const cached = websiteFirebaseCache.get(origin);
+  const dbOverride = overrideDatabaseId.trim();
+  const cacheKey = `${origin}::${dbOverride}`;
+  const cached = websiteFirebaseCache.get(cacheKey);
   if (cached && !forceRefresh && Date.now() - cached.fetchedAt < 10 * 60 * 1000) {
-    return { config: cached.config, firestoreDatabaseReady: cached.firestoreDatabaseReady };
+    return {
+      config: cached.config,
+      firestoreDatabaseReady: cached.firestoreDatabaseReady,
+      storefrontBundleMissingDbId: cached.storefrontBundleMissingDbId,
+    };
   }
 
   const htmlRes = await fetch(origin, { signal: AbortSignal.timeout(6000) });
@@ -113,13 +127,23 @@ async function resolveWebsiteFirebaseInfo(
     throw new Error('No Firebase web configuration found on the connected website.');
   }
 
-  const firestoreDatabaseReady = await probeFirestoreDatabaseReady(firebaseConfig);
-  websiteFirebaseCache.set(origin, {
-    config: firebaseConfig,
+  const storefrontBundleMissingDbId = Boolean(
+    dbOverride && !firebaseConfig.firestoreDatabaseId?.trim()
+  );
+
+  const effectiveConfig: WebsiteFirebaseConfig = {
+    ...firebaseConfig,
+    ...(dbOverride ? { firestoreDatabaseId: dbOverride } : {}),
+  };
+
+  const firestoreDatabaseReady = await probeFirestoreDatabaseReady(effectiveConfig);
+  websiteFirebaseCache.set(cacheKey, {
+    config: effectiveConfig,
     firestoreDatabaseReady,
+    storefrontBundleMissingDbId,
     fetchedAt: Date.now(),
   });
-  return { config: firebaseConfig, firestoreDatabaseReady };
+  return { config: effectiveConfig, firestoreDatabaseReady, storefrontBundleMissingDbId };
 }
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -295,6 +319,7 @@ function createInitialSeed(): StoreBootstrapPayload {
     currency: 'INR',
     apiKey: 'kcb_live_84f9e2c1a7b34092d11e',
     webhookUrl: 'https://kcross-india-store.kcross-net.workers.dev/api/orders/notify',
+    firestoreDatabaseId: DEFAULT_FIRESTORE_DATABASE_ID,
     webhookEnabled: true,
     autoSyncStorefront: true,
     lastSyncAt: now,
@@ -415,6 +440,8 @@ function hydrateLegacyDb(raw: StoreBootstrapPayload): StoreBootstrapPayload {
       storeName: resolvedStoreName,
       domain: resolvedDomain,
       webhookUrl: resolvedWebhookUrl,
+      firestoreDatabaseId:
+        raw.connection?.firestoreDatabaseId ?? DEFAULT_FIRESTORE_DATABASE_ID,
       tagline: raw.connection?.tagline || 'India Beauty Commerce',
     },
     webhookLogs: Array.isArray(raw.webhookLogs) ? raw.webhookLogs : seed.webhookLogs,
@@ -2053,6 +2080,8 @@ async function startServer() {
   app.patch('/api/connection', (req, res) => {
     const db = readDb();
     const body = req.body as Partial<StoreConnection>;
+    const prevDomain = db.connection.domain;
+    const prevDbId = db.connection.firestoreDatabaseId || '';
     db.connection = {
       ...db.connection,
       storeName:
@@ -2070,6 +2099,10 @@ async function startServer() {
           : db.connection.backupBackendUrl,
       webhookUrl:
         body.webhookUrl !== undefined ? body.webhookUrl.trim() : db.connection.webhookUrl,
+      firestoreDatabaseId:
+        body.firestoreDatabaseId !== undefined
+          ? body.firestoreDatabaseId.trim()
+          : db.connection.firestoreDatabaseId || '',
       webhookEnabled:
         body.webhookEnabled !== undefined
           ? Boolean(body.webhookEnabled)
@@ -2081,6 +2114,12 @@ async function startServer() {
       syncStatus: body.syncStatus !== undefined ? body.syncStatus : db.connection.syncStatus,
       lastSyncAt: new Date().toISOString(),
     };
+    if (
+      db.connection.domain !== prevDomain ||
+      (db.connection.firestoreDatabaseId || '') !== prevDbId
+    ) {
+      websiteFirebaseCache.clear();
+    }
     writeDb(db);
     res.json({ connection: db.connection, db: enrichBootstrap(db) });
   });
@@ -2091,6 +2130,10 @@ async function startServer() {
       typeof req.query.domain === 'string' && req.query.domain.trim()
         ? req.query.domain.trim()
         : db.connection.domain;
+    const dbId =
+      typeof req.query.databaseId === 'string' && req.query.databaseId.trim()
+        ? req.query.databaseId.trim()
+        : db.connection.firestoreDatabaseId ?? DEFAULT_FIRESTORE_DATABASE_ID;
     const forceRefresh = req.query.refresh === '1';
 
     if (!isAllowedOutboundUrl(rawDomain)) {
@@ -2100,11 +2143,14 @@ async function startServer() {
 
     const origin = new URL(rawDomain).origin;
     try {
-      const info = await resolveWebsiteFirebaseInfo(origin, forceRefresh);
+      const info = await resolveWebsiteFirebaseInfo(origin, forceRefresh, dbId);
       res.json({
         domain: origin,
         firebaseConfig: info.config,
+        firestoreProjectId: info.config.projectId,
+        firestoreDatabaseId: info.config.firestoreDatabaseId || '',
         firestoreDatabaseReady: info.firestoreDatabaseReady,
+        storefrontBundleMissingDbId: info.storefrontBundleMissingDbId,
       });
     } catch (err) {
       res.status(502).json({
@@ -2318,13 +2364,22 @@ async function startServer() {
     let apiEndpointAvailable = true;
     let firestoreDatabaseReady: boolean | null = null;
     let firestoreProjectId: string | undefined;
+    let firestoreDatabaseId: string | undefined =
+      (db.connection.firestoreDatabaseId ?? DEFAULT_FIRESTORE_DATABASE_ID).trim() || undefined;
+    let storefrontBundleMissingDbId = false;
 
     if (reachable && (scope === 'orders' || scope === 'customers')) {
       const origin = new URL(targetDomain).origin;
       try {
-        const fbInfo = await resolveWebsiteFirebaseInfo(origin);
+        const fbInfo = await resolveWebsiteFirebaseInfo(
+          origin,
+          false,
+          db.connection.firestoreDatabaseId ?? DEFAULT_FIRESTORE_DATABASE_ID
+        );
         firestoreDatabaseReady = fbInfo.firestoreDatabaseReady;
         firestoreProjectId = fbInfo.config.projectId;
+        firestoreDatabaseId = fbInfo.config.firestoreDatabaseId || firestoreDatabaseId;
+        storefrontBundleMissingDbId = fbInfo.storefrontBundleMissingDbId;
       } catch {
         // Optional Firebase probe
       }
@@ -2420,6 +2475,8 @@ async function startServer() {
       apiEndpointAvailable,
       firestoreDatabaseReady,
       firestoreProjectId,
+      firestoreDatabaseId,
+      storefrontBundleMissingDbId,
     });
 
     const eventName =
@@ -2467,6 +2524,8 @@ async function startServer() {
       apiEndpointAvailable,
       firestoreDatabaseReady,
       firestoreProjectId,
+      firestoreDatabaseId: firestoreDatabaseId || '',
+      storefrontBundleMissingDbId,
       warning,
       statusCode,
       latencyMs,
