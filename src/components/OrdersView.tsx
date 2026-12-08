@@ -4,10 +4,13 @@ import {
   Download,
   ExternalLink,
   Eye,
+  FileText,
   Globe,
   Plus,
+  Printer,
   RefreshCw,
   Search,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -26,6 +29,12 @@ import {
   paiseToINR,
   parseWebsiteOrdersImport,
 } from '../utils/shopBackend';
+import {
+  generateOrderInvoicePdf,
+  getOrderInvoiceFilename,
+} from '../utils/invoicePdf';
+import { OrdersPipelinePanel } from './OrdersPipelinePanel';
+import { PrintOrderReceiptModal } from './PrintOrderReceiptModal';
 
 export interface CreateOrderInput {
   customerName: string;
@@ -51,6 +60,7 @@ interface OrdersViewProps {
   products: Product[];
   customers: CustomerRecord[];
   connectedDomain: string;
+  storeName?: string;
   syncStatus?: 'connected' | 'paused';
   syncWarning?: string | null;
   focusOrderId?: string | null;
@@ -94,6 +104,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   products,
   customers,
   connectedDomain,
+  storeName = 'kcross india store',
   syncStatus = 'connected',
   syncWarning = null,
   focusOrderId,
@@ -107,7 +118,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 }) => {
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [search, setSearch] = useState('');
+  const [apiOrders, setApiOrders] = useState<OrderRecord[]>(orders);
+  const [fetchingApi, setFetchingApi] = useState(false);
+  const [pipelineOpen, setPipelineOpen] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [printOrder, setPrintOrder] = useState<OrderRecord | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -143,6 +158,41 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const [createError, setCreateError] = useState<string | null>(null);
 
   useEffect(() => {
+    setApiOrders(orders);
+  }, [orders]);
+
+  const loadAdminOrders = async () => {
+    setFetchingApi(true);
+    setSyncError(null);
+    try {
+      const token =
+        typeof window !== 'undefined' ? localStorage.getItem('adminToken') : null;
+      const headers: Record<string, string> = {};
+      if (token && token !== 'null' && token !== 'undefined') {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const response = await fetch('/api/orders', { headers });
+      if (!response.ok) {
+        const errJson = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errJson.error || `Failed to load orders (HTTP ${response.status}).`);
+      }
+      const payload = (await response.json()) as { orders?: OrderRecord[] } | OrderRecord[];
+      const nextOrders = Array.isArray(payload) ? payload : payload.orders || [];
+      setApiOrders(nextOrders);
+    } catch (err) {
+      setSyncError(
+        err instanceof Error ? err.message : 'Failed to load orders from API.'
+      );
+    } finally {
+      setFetchingApi(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAdminOrders();
+  }, []);
+
+  useEffect(() => {
     if (focusOrderId) {
       setSelectedOrderId(focusOrderId);
       onClearFocusOrder?.();
@@ -150,28 +200,28 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   }, [focusOrderId, onClearFocusOrder]);
 
   const selectedOrder = useMemo(
-    () => orders.find((o) => o.id === selectedOrderId) || null,
-    [orders, selectedOrderId]
+    () => apiOrders.find((o) => o.id === selectedOrderId) || null,
+    [apiOrders, selectedOrderId]
   );
 
   const metrics = useMemo(() => {
-    const activeOrders = orders.filter((o) => o.status !== 'cancelled');
+    const activeOrders = apiOrders.filter((o) => o.status !== 'cancelled');
     const grossRevenue = activeOrders.reduce((sum, o) => sum + o.totalAmount, 0);
-    const awaitingDispatch = orders.filter(
+    const awaitingDispatch = apiOrders.filter(
       (o) => o.status === 'paid' || o.status === 'pending_payment'
     ).length;
-    const refundCount = orders.filter((o) => o.refundRequired).length;
+    const refundCount = apiOrders.filter((o) => o.refundRequired).length;
     return {
-      totalOrders: orders.length,
+      totalOrders: apiOrders.length,
       grossRevenue,
       awaitingDispatch,
       refundCount,
     };
-  }, [orders]);
+  }, [apiOrders]);
 
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return orders.filter((o) => {
+    return apiOrders.filter((o) => {
       if (statusFilter !== 'all' && o.status !== statusFilter) return false;
       if (
         q &&
@@ -184,7 +234,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       }
       return true;
     });
-  }, [orders, statusFilter, search]);
+  }, [apiOrders, statusFilter, search]);
 
   const availableProducts = useMemo(
     () => products.filter((p) => p.stock > 0),
@@ -339,8 +389,28 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const handleDownloadPdf = (order: OrderRecord) => {
+    const pdfBytes = generateOrderInvoicePdf(order, { storeName });
+    const blob = new Blob([pdfBytes.slice()], {
+      type: 'application/pdf',
+    });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = getOrderInvoiceFilename(order.orderNumber);
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+  };
+
+  const printOrderReceipt = (order: OrderRecord) => {
+    setPrintOrder(order);
+  };
+
   return (
-    <div className="space-y-6">
+    <>
+    <div className="space-y-6 print:hidden">
       {/* Connected Website Link Bar */}
       <div className="bg-white border border-stone-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs min-w-0">
@@ -376,6 +446,17 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               Website Receiver
             </button>
           )}
+          <button
+            type="button"
+            disabled={fetchingApi}
+            onClick={loadAdminOrders}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${fetchingApi ? 'animate-spin' : ''}`}
+            />
+            <span>{fetchingApi ? 'Loading...' : 'Refresh Orders'}</span>
+          </button>
           {onSyncWebsite && (
             <button
               type="button"
@@ -389,6 +470,19 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               <span>{syncing ? 'Syncing...' : 'Sync Orders'}</span>
             </button>
           )}
+          <button
+            type="button"
+            aria-expanded={pipelineOpen}
+            onClick={() => setPipelineOpen((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border rounded-lg transition-colors whitespace-nowrap ${
+              pipelineOpen
+                ? 'text-rose-950 bg-rose-50 border-rose-200'
+                : 'text-zinc-700 bg-white border-stone-200 hover:bg-stone-50'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-rose-900" />
+            <span>Pipeline</span>
+          </button>
           <button
             type="button"
             onClick={handleExportCsv}
@@ -421,6 +515,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           </button>
         </div>
       </div>
+
+      {pipelineOpen && <OrdersPipelinePanel orders={apiOrders} />}
 
       {syncError && (
         <div
@@ -625,18 +721,38 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         })}
                       </td>
                       <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedOrderId(order.id);
-                            setError(null);
-                          }}
-                          aria-label={`Inspect order ${order.orderNumber}`}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-md transition-colors whitespace-nowrap"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Manage</span>
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => printOrderReceipt(order)}
+                            aria-label={`Print order ${order.orderNumber}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-md transition-colors whitespace-nowrap"
+                          >
+                            <Printer className="w-3.5 h-3.5 text-zinc-700" />
+                            <span>Print</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadPdf(order)}
+                            aria-label={`Download PDF invoice for ${order.orderNumber}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-md transition-colors whitespace-nowrap"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-rose-900" />
+                            <span>PDF</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedOrderId(order.id);
+                              setError(null);
+                            }}
+                            aria-label={`Inspect order ${order.orderNumber}`}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-md transition-colors whitespace-nowrap"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Manage</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -974,14 +1090,32 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   })}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedOrderId(null)}
-                aria-label="Close order detail modal"
-                className="p-2 text-stone-500 hover:text-zinc-900 hover:bg-stone-100 rounded-lg"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => printOrderReceipt(selectedOrder)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print Order</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadPdf(selectedOrder)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Download PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedOrderId(null)}
+                  aria-label="Close order detail modal"
+                  className="p-2 text-stone-500 hover:text-zinc-900 hover:bg-stone-100 rounded-lg"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto p-6 space-y-5">
@@ -1273,5 +1407,13 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         </div>
       )}
     </div>
+
+    <PrintOrderReceiptModal
+      order={printOrder}
+      storeName={storeName}
+      onClose={() => setPrintOrder(null)}
+      onDownloadPdf={handleDownloadPdf}
+    />
+    </>
   );
 };

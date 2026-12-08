@@ -588,7 +588,7 @@ export default function App() {
   return (
     <div className="min-h-screen flex bg-[#FAF9F7] text-zinc-900">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-stone-200">
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-stone-200 print:hidden">
         <div className="px-5 py-5 border-b border-stone-200">
           <div className="flex items-center gap-2.5">
             <ShopifyingLogo className="w-8 h-8 shrink-0" />
@@ -659,7 +659,7 @@ export default function App() {
       {/* Mobile Navigation Drawer */}
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-50 lg:hidden bg-zinc-950/45 flex"
+          className="fixed inset-0 z-50 lg:hidden bg-zinc-950/45 flex print:hidden"
           role="dialog"
           aria-modal="true"
           aria-label="Mobile navigation"
@@ -719,9 +719,9 @@ export default function App() {
       )}
 
       {/* Main Content Shell */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
+      <div className="flex-1 lg:pl-64 print:pl-0 flex flex-col min-w-0">
         {/* Top Bar Contract: Breadcrumb Left — Primary Action Right */}
-        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-stone-200 px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-stone-200 px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4 print:hidden">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -755,7 +755,7 @@ export default function App() {
         {bannerMessage && (
           <div
             role="status"
-            className="mx-4 sm:mx-8 mt-4 px-4 py-2.5 bg-zinc-900 text-white text-xs font-medium rounded-lg flex items-center justify-between"
+            className="mx-4 sm:mx-8 mt-4 px-4 py-2.5 bg-zinc-900 text-white text-xs font-medium rounded-lg flex items-center justify-between print:hidden"
           >
             <span>{bannerMessage}</span>
             <button
@@ -769,7 +769,7 @@ export default function App() {
           </div>
         )}
 
-        <main className="flex-1 p-4 sm:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-8 print:p-0 max-w-[1440px] print:max-w-none w-full mx-auto">
           {loading ? (
             <div className="space-y-4">
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -835,6 +835,7 @@ export default function App() {
                   products={data.products}
                   customers={data.customers}
                   connectedDomain={connectedDomain}
+                  storeName={connectedStoreName}
                   syncStatus={data.connection.syncStatus}
                   syncWarning={websiteSyncWarning}
                   focusOrderId={focusOrderId}

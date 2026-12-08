@@ -21,6 +21,10 @@ import {
   parseWebsiteOrdersImport,
   validateBackupPayload,
 } from './shopBackend';
+import {
+  generateOrderInvoicePdf,
+  getOrderInvoiceFilename,
+} from './invoicePdf';
 
 test('paise and INR conversions remain exact for Indian currency', () => {
   assert.equal(inrToPaise(1899), 189900);
@@ -361,4 +365,106 @@ test('Firestore error classification, sync warning diagnostics, and website orde
 
   assert.equal(parseWebsiteOrdersImport('   ').valid, false);
   assert.equal(parseWebsiteOrdersImport('{invalid').valid, false);
+});
+
+test('Tax Invoice PDF generator formats filenames, COD/prepaid fields, and multi-page layouts cleanly', () => {
+  assert.equal(getOrderInvoiceFilename('BF-477144'), 'kcross-order-BF-477144.pdf');
+  assert.equal(getOrderInvoiceFilename(' bf 477144 '), 'kcross-order-BF-477144.pdf');
+
+  const codPdfBytes = generateOrderInvoicePdf(
+    {
+      id: 'ord_bf_477144',
+      orderNumber: 'BF-477144',
+      customerId: 'cust_yohirib',
+      customerName: 'yohirib',
+      customerEmail: 'sol30@yourdomain.com',
+      phone: '+919876543210',
+      address: 'R-305, Cosmos, Magarpatta City, Hadapsar',
+      city: 'Pune',
+      state: 'MH',
+      postalCode: '411013',
+      status: 'paid',
+      paymentMethod: 'COD',
+      refundRequired: false,
+      sourceWebsite: 'https://kcross-india-store.kcross-net.workers.dev',
+      items: [
+        {
+          productId: 'prod_1',
+          title: 'Alan Truman - Blow Brush & Hot Brush In One Straighten',
+          sku: 'WEB-ITEM',
+          price: 5605,
+          unitPricePaise: 560500,
+          quantity: 1,
+          lineTotalPaise: 560500,
+        },
+      ],
+      payments: [
+        {
+          id: 'pay_1',
+          provider: 'cod',
+          providerPaymentId: 'COD-490953',
+          amountPaise: 560500,
+          status: 'authorized',
+          createdAt: '2026-12-07T10:00:00.000Z',
+        },
+      ],
+      totalAmount: 5605,
+      totalPaise: 560500,
+      createdAt: '2026-12-07T10:00:00.000Z',
+      updatedAt: '2026-12-07T10:00:00.000Z',
+    },
+    { storeName: 'kcross india store' }
+  );
+
+  const codPdfText = new TextDecoder('latin1').decode(codPdfBytes);
+  assert.ok(codPdfText.startsWith('%PDF-1.4'));
+  assert.ok(codPdfText.endsWith('%%EOF'));
+  assert.ok(codPdfText.includes('xref'));
+  assert.ok(codPdfText.includes('TAX INVOICE'));
+  assert.ok(codPdfText.includes('INV-BF-477144'));
+  assert.ok(codPdfText.includes('yohirib'));
+  assert.ok(codPdfText.includes('sol30@yourdomain.com'));
+  assert.ok(codPdfText.includes('PAY ON DELIVERY \\(COD\\)'));
+  assert.ok(codPdfText.includes('PAYABLE ON DELIVERY'));
+  assert.ok(codPdfText.includes('Ref: COD-490953'));
+  assert.ok(codPdfText.includes('Rs. 5,605'));
+  assert.ok(codPdfText.includes('Page 1 of 1'));
+
+  const manyItems = Array.from({ length: 24 }, (_, idx) => ({
+    productId: `p_${idx + 1}`,
+    title: `Storefront Beauty Product #${idx + 1}`,
+    sku: `KCB-${100 + idx}`,
+    price: 500,
+    unitPricePaise: 50000,
+    quantity: 1,
+    lineTotalPaise: 50000,
+  }));
+
+  const multiPageBytes = generateOrderInvoicePdf({
+    id: 'ord_multi',
+    orderNumber: 'KC-MULTI-24',
+    customerId: 'cust_2',
+    customerName: 'Kavya Nair',
+    customerEmail: 'kavya@example.in',
+    phone: '—',
+    address: '42 MG Road',
+    city: 'Bengaluru',
+    postalCode: '560001',
+    status: 'paid',
+    paymentMethod: 'UPI',
+    refundRequired: false,
+    sourceWebsite: 'https://kcross-india-store.kcross-net.workers.dev',
+    items: manyItems,
+    payments: [],
+    totalAmount: 12000,
+    totalPaise: 1200000,
+    createdAt: '2026-12-07T10:00:00.000Z',
+    updatedAt: '2026-12-07T10:00:00.000Z',
+  });
+
+  const multiText = new TextDecoder('latin1').decode(multiPageBytes);
+  assert.ok(multiText.includes('PAID IN FULL'));
+  assert.ok(multiText.includes('INVOICE TOTAL'));
+  assert.ok(multiText.includes('Page 1 of 2'));
+  assert.ok(multiText.includes('Page 2 of 2'));
 });

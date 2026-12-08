@@ -37,6 +37,10 @@ import {
   validateBackupPayload,
   type WebsiteFirebaseConfig,
 } from './src/utils/shopBackend';
+import {
+  runDeclarativePipeline,
+  type DeclarativePipelineRequest,
+} from './src/utils/pipeline';
 
 const websiteFirebaseCache = new Map<
   string,
@@ -750,15 +754,17 @@ async function startServer() {
     [
       '/api/storefront',
       '/api/catalog',
+      '/api/orders',
       '/api/orders/notify',
       '/api/webhooks/website-order',
+      '/api/pipeline',
     ],
     (req, res, next) => {
       res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Content-Type, X-Storefront-Key, X-KCross-Store-Key'
+        'Content-Type, Authorization, X-Storefront-Key, X-KCross-Store-Key'
       );
       if (req.method === 'OPTIONS') {
         res.status(204).end();
@@ -1348,12 +1354,93 @@ async function startServer() {
 
   // --- Orders & Lifecycle Management (from shop-backend) ---
   app.get('/api/orders', (req, res) => {
+    const authHeader = req.headers.authorization || '';
+    if (authHeader.startsWith('Bearer ')) {
+      const token = authHeader.slice(7).trim();
+      if (token && token !== 'null' && token !== 'undefined') {
+        const verified = verifyJwt(token);
+        if (!verified || verified.type !== 'admin') {
+          res.status(verified ? 403 : 401).json({
+            error: verified ? 'Forbidden' : 'Invalid or expired admin token.',
+          });
+          return;
+        }
+      } else if (req.query.strictAuth === '1') {
+        res.status(401).json({ error: 'Missing admin token.' });
+        return;
+      }
+    } else if (req.query.strictAuth === '1') {
+      res.status(401).json({ error: 'Missing Authorization Bearer header.' });
+      return;
+    }
+
     const db = readDb();
-    const status = typeof req.query.status === 'string' ? req.query.status : '';
-    const orders = status
-      ? db.orders.filter((o) => o.status === status)
-      : db.orders;
-    res.json({ orders });
+    const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+    const paymentMethod =
+      typeof req.query.paymentMethod === 'string'
+        ? req.query.paymentMethod.trim().toUpperCase()
+        : '';
+    const search =
+      typeof req.query.search === 'string'
+        ? req.query.search.trim().toLowerCase()
+        : '';
+    const sortParam = typeof req.query.sort === 'string' ? req.query.sort : '';
+    const limitParam = Number(req.query.limit);
+
+    let filtered = db.orders.filter((o) => {
+      if (status && status !== 'all' && o.status !== status) return false;
+      if (paymentMethod && o.paymentMethod !== paymentMethod) return false;
+      if (
+        search &&
+        !o.orderNumber.toLowerCase().includes(search) &&
+        !o.customerName.toLowerCase().includes(search) &&
+        !(o.customerEmail || '').toLowerCase().includes(search) &&
+        !o.phone.toLowerCase().includes(search)
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    if (sortParam === 'total_desc') {
+      filtered = [...filtered].sort((a, b) => b.totalAmount - a.totalAmount);
+    } else if (sortParam === 'total_asc') {
+      filtered = [...filtered].sort((a, b) => a.totalAmount - b.totalAmount);
+    }
+
+    if (Number.isFinite(limitParam) && limitParam > 0) {
+      filtered = filtered.slice(0, Math.floor(limitParam));
+    }
+
+    const enriched = filtered.map((o) => ({
+      ...o,
+      customer_name: o.customerName,
+      total: o.totalAmount,
+    }));
+
+    if (req.query.format === 'array') {
+      res.json(enriched);
+      return;
+    }
+
+    res.json({ orders: enriched, total: enriched.length });
+  });
+
+  app.post('/api/pipeline/execute', (req, res) => {
+    const body = (req.body || {}) as DeclarativePipelineRequest;
+    const db = readDb();
+    const result = runDeclarativePipeline(
+      {
+        orders: db.orders as unknown as Array<Record<string, unknown>>,
+        products: db.products as unknown as Array<Record<string, unknown>>,
+        customers: db.customers as unknown as Array<Record<string, unknown>>,
+        inventoryMovements: db.inventoryMovements as unknown as Array<Record<string, unknown>>,
+        priceLogs: db.priceLogs as unknown as Array<Record<string, unknown>>,
+        webhookLogs: db.webhookLogs as unknown as Array<Record<string, unknown>>,
+      },
+      body
+    );
+    res.json(result);
   });
 
   app.patch('/api/orders/:id/status', (req, res) => {
