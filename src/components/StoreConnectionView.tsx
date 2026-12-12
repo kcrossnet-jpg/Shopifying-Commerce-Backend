@@ -3,17 +3,21 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  Cloud,
   Copy,
   ExternalLink,
   Globe,
+  KeyRound,
   LogOut,
   Monitor,
   RefreshCw,
   Smartphone,
+  UploadCloud,
   UserCheck,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type { StoreConnection } from '../types/store';
+import { FIREBASE_PROJECT_ID, FIRESTORE_DATABASE_ID } from '../firebase';
 import {
   buildFirestoreSetupUrl,
   buildStorefrontExtractorScript,
@@ -37,6 +41,13 @@ interface StoreConnectionViewProps {
   websiteSyncing: boolean;
   websiteSyncStatus: string | null;
   websiteSyncWarning: string | null;
+  firebaseUser?: User | null;
+  firebaseSyncing?: boolean;
+  onFirebaseGoogleSignIn?: () => Promise<void>;
+  onFirebaseSignOut?: () => Promise<void>;
+  onFirebaseSyncStore?: () => Promise<void>;
+  onRotateWebhookKey?: () => Promise<void>;
+  onTestWebhook?: () => Promise<void>;
   onSaveConnection: (patch: Partial<StoreConnection>) => Promise<void>;
   onVerifyConnection: (domain?: string) => Promise<VerifyResult>;
   onDetectWebsiteFirebase: (forceRefresh?: boolean) => Promise<void>;
@@ -55,6 +66,13 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
   websiteSyncing,
   websiteSyncStatus,
   websiteSyncWarning,
+  firebaseUser = null,
+  firebaseSyncing = false,
+  onFirebaseGoogleSignIn,
+  onFirebaseSignOut,
+  onFirebaseSyncStore,
+  onRotateWebhookKey,
+  onTestWebhook,
   onSaveConnection,
   onVerifyConnection,
   onDetectWebsiteFirebase,
@@ -85,11 +103,15 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
   const [frameKey, setFrameKey] = useState(0);
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
   const [copiedSyncScript, setCopiedSyncScript] = useState(false);
+  const [copiedStoreKey, setCopiedStoreKey] = useState(false);
+  const [rotatingKey, setRotatingKey] = useState(false);
+  const [testingWebhook, setTestingWebhook] = useState(false);
 
   const [accountEmail, setAccountEmail] = useState('');
   const [accountPassword, setAccountPassword] = useState('');
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
 
   const receiverEndpoint =
     typeof window !== 'undefined'
@@ -99,6 +121,9 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
     typeof window !== 'undefined'
       ? `${window.location.origin}/api/orders/import-website`
       : '/api/orders/import-website';
+  const webhookConsoleUrl = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/firestore/databases/${encodeURIComponent(
+    FIRESTORE_DATABASE_ID
+  )}/data`;
   const extractorScript = buildStorefrontExtractorScript(importOrdersEndpoint);
 
   const handleCopyReceiver = async () => {
@@ -374,32 +399,122 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
           </div>
         )}
 
-        <div className="bg-stone-50 border border-stone-200 rounded-lg px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
-          <div className="min-w-0">
-            <span className="font-medium text-zinc-800">
-              Website Orders &amp; Customers Receiver:
-            </span>{' '}
-            <code className="font-mono text-rose-900 break-all">
-              {receiverEndpoint}
-            </code>
+        <div className="bg-stone-50 border border-stone-200 rounded-lg px-3.5 py-2.5 space-y-2 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="min-w-0">
+              <span className="font-medium text-zinc-800">
+                Website Orders &amp; Customers Receiver:
+              </span>{' '}
+              <code className="font-mono text-rose-900 break-all">
+                {receiverEndpoint}
+              </code>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={handleCopyReceiver}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-100 rounded-md transition-colors whitespace-nowrap"
+              >
+                {copiedEndpoint ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy URL</span>
+                  </>
+                )}
+              </button>
+              {onTestWebhook && (
+                <button
+                  type="button"
+                  disabled={testingWebhook}
+                  onClick={async () => {
+                    setTestingWebhook(true);
+                    setError(null);
+                    try {
+                      await onTestWebhook();
+                      setStatusMessage('Sent storefront webhook sync ping.');
+                    } catch (err) {
+                      setError(
+                        err instanceof Error ? err.message : 'Failed to test webhook link.'
+                      );
+                    } finally {
+                      setTestingWebhook(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-100 rounded-md transition-colors disabled:opacity-50 whitespace-nowrap"
+                >
+                  <span>{testingWebhook ? 'Pinging...' : 'Test Webhook Link'}</span>
+                </button>
+              )}
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={handleCopyReceiver}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-100 rounded-md transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
-          >
-            {copiedEndpoint ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-700" />
-                <span>Copied</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5" />
-                <span>Copy URL</span>
-              </>
-            )}
-          </button>
+
+          <div className="pt-2 border-t border-stone-200/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="min-w-0 flex items-center gap-2">
+              <KeyRound className="w-3.5 h-3.5 text-stone-500 shrink-0" />
+              <span className="font-medium text-zinc-800">Storefront Webhook Key:</span>
+              <code className="font-mono text-stone-600">
+                {connection.apiKey
+                  ? `${connection.apiKey.slice(0, 10)}••••${connection.apiKey.slice(-4)}`
+                  : 'Configured on server'}
+              </code>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(connection.apiKey);
+                    setCopiedStoreKey(true);
+                    setTimeout(() => setCopiedStoreKey(false), 2000);
+                  } catch {
+                    // Clipboard restricted
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-100 rounded-md whitespace-nowrap"
+              >
+                {copiedStoreKey ? (
+                  <>
+                    <Check className="w-3 h-3 text-emerald-700" />
+                    <span>Copied Key</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3 h-3" />
+                    <span>Copy Key</span>
+                  </>
+                )}
+              </button>
+              {onRotateWebhookKey && (
+                <button
+                  type="button"
+                  disabled={rotatingKey}
+                  onClick={async () => {
+                    setRotatingKey(true);
+                    setError(null);
+                    try {
+                      await onRotateWebhookKey();
+                      setStatusMessage('Rotated storefront webhook key.');
+                    } catch (err) {
+                      setError(
+                        err instanceof Error ? err.message : 'Failed to rotate key.'
+                      );
+                    } finally {
+                      setRotatingKey(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-100 rounded-md disabled:opacity-50 whitespace-nowrap"
+                >
+                  <RefreshCw className={`w-3 h-3 ${rotatingKey ? 'animate-spin' : ''}`} />
+                  <span>{rotatingKey ? 'Rotating...' : 'Rotate Key'}</span>
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="pt-2 border-t border-stone-100 flex flex-wrap items-center justify-between gap-4">
@@ -446,6 +561,120 @@ export const StoreConnectionView: React.FC<StoreConnectionViewProps> = ({
           </div>
         </div>
       </form>
+
+      {/* App Cloud Firestore & Google Workspace Sync */}
+      <section
+        aria-label="Cloud Firestore Workspace Sync"
+        className="bg-white border border-stone-200 rounded-lg p-6 space-y-4"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-lg bg-red-50/80 border border-red-100 flex items-center justify-center shrink-0">
+              <Cloud className="w-4 h-4 text-red-600" />
+            </div>
+            <div>
+              <h3 className="text-base font-semibold text-zinc-900">
+                Cloud Firestore &amp; Pipeline Workspace
+              </h3>
+              <p className="text-xs text-stone-500">
+                Project <span className="font-mono text-zinc-700">{FIREBASE_PROJECT_ID}</span> · DB{' '}
+                <span className="font-mono text-zinc-700">{FIRESTORE_DATABASE_ID}</span>
+              </p>
+            </div>
+          </div>
+
+          <a
+            href={webhookConsoleUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <span>Open Firestore Console</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        </div>
+
+        {workspaceError && (
+          <div
+            role="alert"
+            className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs font-medium text-red-800"
+          >
+            {workspaceError}
+          </div>
+        )}
+
+        {firebaseUser ? (
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-stone-50 border border-stone-200 rounded-lg p-4">
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-sm font-medium text-zinc-900 truncate">
+                {firebaseUser.displayName || firebaseUser.email}
+              </div>
+              <div className="text-xs font-mono text-stone-500 truncate">
+                {firebaseUser.email} · UID: {firebaseUser.uid}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onFirebaseSyncStore && (
+                <button
+                  type="button"
+                  disabled={firebaseSyncing}
+                  onClick={async () => {
+                    setWorkspaceError(null);
+                    try {
+                      await onFirebaseSyncStore();
+                    } catch (err) {
+                      setWorkspaceError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Failed to sync store to Cloud Firestore.'
+                      );
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-rose-900 hover:bg-rose-950 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
+                >
+                  <UploadCloud className="w-3.5 h-3.5" />
+                  <span>{firebaseSyncing ? 'Syncing Firestore...' : 'Sync Store to Firestore'}</span>
+                </button>
+              )}
+              {onFirebaseSignOut && (
+                <button
+                  type="button"
+                  onClick={onFirebaseSignOut}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 bg-white border border-stone-200 hover:bg-stone-100 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-stone-50 border border-stone-200 rounded-lg p-4">
+            <p className="text-xs text-stone-600">
+              Sign in with Google to persist products, orders, and customers to Cloud Firestore and run live Firestore Pipelines.
+            </p>
+            {onFirebaseGoogleSignIn && (
+              <button
+                type="button"
+                onClick={async () => {
+                  setWorkspaceError(null);
+                  try {
+                    await onFirebaseGoogleSignIn();
+                  } catch (err) {
+                    setWorkspaceError(
+                      err instanceof Error ? err.message : 'Google sign-in failed.'
+                    );
+                  }
+                }}
+                className="px-4 py-2 text-xs font-medium text-white bg-zinc-900 hover:bg-rose-900 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                Continue with Google
+              </button>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Website User Account & Live Order Sync */}
       <section

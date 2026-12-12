@@ -17,6 +17,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import type { User } from 'firebase/auth';
 import type {
   CustomerRecord,
   OrderRecord,
@@ -69,6 +70,7 @@ interface OrdersViewProps {
   syncWarning?: string | null;
   firestoreProjectId?: string;
   firestoreDatabaseReady?: boolean | null;
+  firebaseUser?: User | null;
   focusOrderId?: string | null;
   onClearFocusOrder?: () => void;
   onDismissSyncWarning?: () => void;
@@ -116,6 +118,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   syncWarning = null,
   firestoreProjectId,
   firestoreDatabaseReady = null,
+  firebaseUser = null,
   focusOrderId,
   onClearFocusOrder,
   onDismissSyncWarning,
@@ -562,7 +565,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         </div>
       </div>
 
-      {pipelineOpen && <OrdersPipelinePanel orders={apiOrders} />}
+      {pipelineOpen && (
+        <OrdersPipelinePanel orders={apiOrders} firebaseUser={firebaseUser} />
+      )}
 
       {syncError && (
         <div

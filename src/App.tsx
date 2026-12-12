@@ -17,6 +17,12 @@ import type {
   StoreBootstrapPayload,
   StoreConnection,
 } from './types/store';
+import {
+  observeFirebaseAuth,
+  signInWithGoogleWorkspace,
+  signOutFirebaseWorkspace,
+  syncStorePayloadToFirestore,
+} from './firebase';
 import type { WebsiteFirebaseConfig } from './utils/shopBackend';
 import {
   fetchWebsiteAccountOnce,
@@ -88,6 +94,8 @@ export default function App() {
   const [websiteSyncWarning, setWebsiteSyncWarning] = useState<string | null>(
     null
   );
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [firebaseSyncing, setFirebaseSyncing] = useState(false);
   const lastWebsiteSyncSignatureRef = useRef<string>('');
 
   const loadBootstrap = useCallback(async () => {
@@ -183,6 +191,12 @@ export default function App() {
       }
     });
   }, [websiteFirebaseConfig]);
+
+  useEffect(() => {
+    return observeFirebaseAuth((user) => {
+      setFirebaseUser(user);
+    });
+  }, []);
 
   const pushWebsiteAccountToBackend = useCallback(
     async (payload: WebsiteAccountSyncPayload, force = false) => {
@@ -593,6 +607,47 @@ export default function App() {
     setWebsiteSyncStatus(null);
   };
 
+  const handleFirebaseGoogleSignIn = async () => {
+    const user = await signInWithGoogleWorkspace();
+    showToast(`Signed in to Cloud Firestore as ${user.email || user.displayName}.`);
+  };
+
+  const handleFirebaseSignOut = async () => {
+    await signOutFirebaseWorkspace();
+    showToast('Signed out of Cloud Firestore Workspace.');
+  };
+
+  const handleFirebaseSyncStore = async () => {
+    if (!firebaseUser || !data) return;
+    setFirebaseSyncing(true);
+    try {
+      const counts = await syncStorePayloadToFirestore(firebaseUser, data);
+      showToast(
+        `Synced ${counts.products} products, ${counts.orders} orders, and ${counts.customers} customers to Cloud Firestore.`
+      );
+    } finally {
+      setFirebaseSyncing(false);
+    }
+  };
+
+  const handleRotateWebhookKey = async () => {
+    const res = await fetch('/api/connection/rotate-key', { method: 'POST' });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json.error || 'Failed to rotate webhook key.');
+    }
+    setData(json.db);
+  };
+
+  const handleTestWebhook = async () => {
+    const res = await fetch('/api/connection/test-webhook', { method: 'POST' });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json.error || 'Failed to test webhook link.');
+    }
+    setData(json.db);
+  };
+
   const currentNavLabel =
     NAV_ITEMS.find((item) => item.id === activeTab)?.label || 'Products';
 
@@ -855,6 +910,7 @@ export default function App() {
                   syncWarning={websiteSyncWarning}
                   firestoreProjectId={websiteFirebaseConfig?.projectId || 'protean-glyph-35v9p'}
                   firestoreDatabaseReady={firestoreDatabaseReady}
+                  firebaseUser={firebaseUser}
                   focusOrderId={focusOrderId}
                   onClearFocusOrder={() => setFocusOrderId(null)}
                   onDismissSyncWarning={() => setWebsiteSyncWarning(null)}
@@ -909,6 +965,13 @@ export default function App() {
                   websiteSyncing={websiteSyncing}
                   websiteSyncStatus={websiteSyncStatus}
                   websiteSyncWarning={websiteSyncWarning}
+                  firebaseUser={firebaseUser}
+                  firebaseSyncing={firebaseSyncing}
+                  onFirebaseGoogleSignIn={handleFirebaseGoogleSignIn}
+                  onFirebaseSignOut={handleFirebaseSignOut}
+                  onFirebaseSyncStore={handleFirebaseSyncStore}
+                  onRotateWebhookKey={handleRotateWebhookKey}
+                  onTestWebhook={handleTestWebhook}
                   onSaveConnection={handleSaveConnection}
                   onVerifyConnection={handleVerifyConnection}
                   onDetectWebsiteFirebase={(forceRefresh = true) =>

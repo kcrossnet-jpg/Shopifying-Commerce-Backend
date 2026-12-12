@@ -317,7 +317,9 @@ function createInitialSeed(): StoreBootstrapPayload {
     domain: 'https://kcross-india-store.kcross-net.workers.dev',
     backupBackendUrl: '',
     currency: 'INR',
-    apiKey: 'kcb_live_84f9e2c1a7b34092d11e',
+    apiKey:
+      process.env.STOREFRONT_API_KEY ||
+      `kcb_live_${crypto.randomBytes(10).toString('hex')}`,
     webhookUrl: 'https://kcross-india-store.kcross-net.workers.dev/api/orders/notify',
     firestoreDatabaseId: DEFAULT_FIRESTORE_DATABASE_ID,
     webhookEnabled: true,

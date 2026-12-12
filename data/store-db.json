@@ -10,15 +10,39 @@
     "domain": "https://kcross-india-store.kcross-net.workers.dev",
     "backupBackendUrl": "",
     "currency": "INR",
-    "apiKey": "kcb_live_84f9e2c1a7b34092d11e",
+    "apiKey": "kcb_live_381a8ac16946080adf92",
     "webhookUrl": "https://kcross-india-store.kcross-net.workers.dev/api/orders/notify",
     "firestoreDatabaseId": "ai-studio-kcrossindiastore-38a9aa78-ebf4-46d3-97b9-77d621ff37a0",
     "webhookEnabled": true,
     "autoSyncStorefront": true,
-    "lastSyncAt": "2026-12-08T08:46:09.974Z",
+    "lastSyncAt": "2026-12-12T09:42:48.452Z",
     "syncStatus": "connected"
   },
   "webhookLogs": [
+    {
+      "id": "wh_4ab7de85",
+      "event": "storefront.key.rotated",
+      "payloadSummary": "Rotated Storefront API Key for kcross india store",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-12-12T09:42:48.452Z"
+    },
+    {
+      "id": "wh_30c79462",
+      "event": "storefront.key.rotated",
+      "payloadSummary": "Rotated Storefront API Key for kcross india store",
+      "status": "delivered",
+      "statusCode": 200,
+      "createdAt": "2026-12-12T09:42:26.667Z"
+    },
+    {
+      "id": "wh_14f4e164",
+      "event": "storefront.sync.ping",
+      "payloadSummary": "HTTP POST to https://kcross-india-store.kcross-net.workers.dev/api/orders/notify returned 405",
+      "status": "failed",
+      "statusCode": 405,
+      "createdAt": "2026-12-12T09:42:26.074Z"
+    },
     {
       "id": "wh_aefd10ee",
       "event": "orders.synced",

@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Play, Sparkles, Terminal } from 'lucide-react';
+import { Cloud, Play, Sparkles, Terminal } from 'lucide-react';
+import type { User } from 'firebase/auth';
 import type { OrderRecord } from '../types/store';
 import { formatINR } from '../utils/pricing';
+import { executeCloudFirestorePipeline } from '../firebase';
 import {
   runDeclarativePipeline,
   type DeclarativePipelineRequest,
@@ -9,9 +11,11 @@ import {
 } from '../utils/pipeline';
 
 type PipelinePresetId = 'payment' | 'status' | 'cities' | 'filter';
+type PipelineEngineMode = 'local' | 'firestore';
 
 interface OrdersPipelinePanelProps {
   orders: OrderRecord[];
+  firebaseUser?: User | null;
 }
 
 const PRESET_LABELS: Array<{ id: PipelinePresetId; label: string }> = [
@@ -23,7 +27,9 @@ const PRESET_LABELS: Array<{ id: PipelinePresetId; label: string }> = [
 
 export const OrdersPipelinePanel: React.FC<OrdersPipelinePanelProps> = ({
   orders,
+  firebaseUser = null,
 }) => {
+  const [engineMode, setEngineMode] = useState<PipelineEngineMode>('local');
   const [preset, setPreset] = useState<PipelinePresetId>('payment');
   const [minAmount, setMinAmount] = useState('0');
   const [customerPattern, setCustomerPattern] = useState('');
@@ -154,6 +160,17 @@ export const OrdersPipelinePanel: React.FC<OrdersPipelinePanelProps> = ({
     setRunning(true);
     setError(null);
     try {
+      if (engineMode === 'firestore') {
+        if (!firebaseUser) {
+          setError('Sign in with Google Workspace first to run Cloud Firestore Pipelines.');
+          setResponse(null);
+          return;
+        }
+        const json = await executeCloudFirestorePipeline(firebaseUser, spec);
+        setResponse(json);
+        return;
+      }
+
       const res = await fetch('/api/pipeline/execute', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -164,16 +181,25 @@ export const OrdersPipelinePanel: React.FC<OrdersPipelinePanelProps> = ({
       }
       const json = (await res.json()) as DeclarativePipelineResponse;
       setResponse(json);
-    } catch {
-      const fallback = runDeclarativePipeline(
-        { orders: orders as unknown as Array<Record<string, unknown>> },
-        spec
-      );
-      setResponse(fallback);
+    } catch (err) {
+      if (engineMode === 'firestore') {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Cloud Firestore pipeline execution failed.'
+        );
+        setResponse(null);
+      } else {
+        const fallback = runDeclarativePipeline(
+          { orders: orders as unknown as Array<Record<string, unknown>> },
+          spec
+        );
+        setResponse(fallback);
+      }
     } finally {
       setRunning(false);
     }
-  }, [buildSpec, orders]);
+  }, [buildSpec, engineMode, firebaseUser, orders]);
 
   useEffect(() => {
     executePipeline();
@@ -201,21 +227,49 @@ export const OrdersPipelinePanel: React.FC<OrdersPipelinePanelProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-stone-100 rounded-lg">
-          {PRESET_LABELS.map((item) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 p-1 bg-stone-100 rounded-lg">
             <button
-              key={item.id}
               type="button"
-              onClick={() => setPreset(item.id)}
+              onClick={() => setEngineMode('local')}
               className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                preset === item.id
+                engineMode === 'local'
                   ? 'bg-white text-zinc-900 shadow-sm'
                   : 'text-stone-600 hover:text-zinc-900'
               }`}
             >
-              {item.label}
+              Local Store
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setEngineMode('firestore')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                engineMode === 'firestore'
+                  ? 'bg-white text-zinc-900 shadow-sm'
+                  : 'text-stone-600 hover:text-zinc-900'
+              }`}
+            >
+              <Cloud className="w-3.5 h-3.5 text-rose-900" />
+              <span>Cloud Firestore</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-stone-100 rounded-lg">
+            {PRESET_LABELS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setPreset(item.id)}
+                className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  preset === item.id
+                    ? 'bg-white text-zinc-900 shadow-sm'
+                    : 'text-stone-600 hover:text-zinc-900'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

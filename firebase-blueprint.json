@@ -1,0 +1,654 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized store administrator entry granting RBAC privileges.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified administrator email address.",
+          "minLength": 3,
+          "maxLength": 254,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the administrator.",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "role": {
+          "type": "string",
+          "description": "Administrative role level.",
+          "enum": ["admin", "staff"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["uid", "email", "name", "role", "createdAt"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Non-PII public/account directory record for a user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name.",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "role": {
+          "type": "string",
+          "description": "Non-privileged account role.",
+          "enum": ["customer", "merchant"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Isolated PII profile storing email, phone, and default shipping address.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User email address.",
+          "minLength": 3,
+          "maxLength": 254,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "phoneNumber": {
+          "type": "string",
+          "description": "User contact phone number.",
+          "maxLength": 32
+        },
+        "defaultAddress": {
+          "type": "string",
+          "description": "Default shipping street address.",
+          "maxLength": 500
+        },
+        "defaultCity": {
+          "type": "string",
+          "description": "Default shipping city.",
+          "maxLength": 120
+        },
+        "defaultPinCode": {
+          "type": "string",
+          "description": "Default postal PIN code.",
+          "maxLength": 20
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Storefront catalog product with INR pricing and stock.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the merchant who created the product.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Product title.",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "handle": {
+          "type": "string",
+          "description": "URL-safe product handle.",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "sku": {
+          "type": "string",
+          "description": "Unique uppercase SKU identifier.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "description": "Beauty catalog category.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "description": "Product description.",
+          "maxLength": 2000
+        },
+        "status": {
+          "type": "string",
+          "description": "Catalog visibility status.",
+          "enum": ["active", "draft", "archived"],
+          "maxLength": 16
+        },
+        "price": {
+          "type": "number",
+          "description": "Selling price in INR."
+        },
+        "compareAtPrice": {
+          "type": "number",
+          "description": "Optional MRP / compare-at price in INR."
+        },
+        "gstRate": {
+          "type": "number",
+          "description": "Applicable GST percentage."
+        },
+        "stock": {
+          "type": "number",
+          "description": "Current inventory unit count."
+        },
+        "reorderLevel": {
+          "type": "number",
+          "description": "Low-stock alert threshold."
+        },
+        "primaryImageUrl": {
+          "type": "string",
+          "description": "Primary product image URL.",
+          "maxLength": 1000
+        },
+        "tags": {
+          "type": "array",
+          "description": "Bounded merchandising tags (max 10)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "handle",
+        "sku",
+        "category",
+        "status",
+        "price",
+        "gstRate",
+        "stock",
+        "reorderLevel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InventoryMovement": {
+      "title": "InventoryMovement",
+      "description": "Immutable stock movement audit log linked to a product.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the merchant recording the movement.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productId": {
+          "type": "string",
+          "description": "Referenced product document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sku": {
+          "type": "string",
+          "description": "SKU code.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "productTitle": {
+          "type": "string",
+          "description": "Snapshot of product title.",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "change": {
+          "type": "number",
+          "description": "Signed quantity change."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Movement reason.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "reference": {
+          "type": "string",
+          "description": "Optional order or adjustment reference.",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the movement."
+        }
+      },
+      "required": [
+        "ownerId",
+        "productId",
+        "sku",
+        "productTitle",
+        "change",
+        "reason",
+        "createdAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer storefront order with lifecycle state and PII restricted to owner/admin.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the owner/merchant managing or placing this order.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderNumber": {
+          "type": "string",
+          "description": "Human-readable order identifier (e.g., BF-477144).",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "customerId": {
+          "type": "string",
+          "description": "Associated customer document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerName": {
+          "type": "string",
+          "description": "Customer full name.",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "customerEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Customer email address.",
+          "minLength": 3,
+          "maxLength": 254,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "phone": {
+          "type": "string",
+          "description": "Customer contact phone number.",
+          "minLength": 5,
+          "maxLength": 32
+        },
+        "address": {
+          "type": "string",
+          "description": "Delivery street address.",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "city": {
+          "type": "string",
+          "description": "Delivery city.",
+          "maxLength": 120
+        },
+        "state": {
+          "type": "string",
+          "description": "Delivery state.",
+          "maxLength": 120
+        },
+        "postalCode": {
+          "type": "string",
+          "description": "Delivery postal PIN code.",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "status": {
+          "type": "string",
+          "description": "Order fulfillment status.",
+          "enum": ["pending_payment", "paid", "shipped", "delivered", "cancelled"],
+          "maxLength": 20
+        },
+        "paymentMethod": {
+          "type": "string",
+          "description": "Order payment mode.",
+          "enum": ["COD", "UPI", "ONLINE"],
+          "maxLength": 12
+        },
+        "sourceWebsite": {
+          "type": "string",
+          "description": "Originating storefront URL.",
+          "maxLength": 256
+        },
+        "itemsSummary": {
+          "type": "string",
+          "description": "Compact summary of purchased items.",
+          "maxLength": 500
+        },
+        "itemCount": {
+          "type": "number",
+          "description": "Total quantity of items in order."
+        },
+        "totalAmount": {
+          "type": "number",
+          "description": "Order grand total in INR."
+        },
+        "totalPaise": {
+          "type": "number",
+          "description": "Order grand total in paise."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "orderNumber",
+        "customerName",
+        "customerEmail",
+        "phone",
+        "address",
+        "postalCode",
+        "status",
+        "paymentMethod",
+        "itemCount",
+        "totalAmount",
+        "totalPaise",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderLineItem": {
+      "title": "OrderLineItem",
+      "description": "Line item stored inside an order's items subcollection.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "description": "Parent order document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productId": {
+          "type": "string",
+          "description": "Product ID or storefront SKU handle.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Line item product title.",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "sku": {
+          "type": "string",
+          "description": "Line item SKU.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "price": {
+          "type": "number",
+          "description": "Unit price in INR."
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Purchased quantity."
+        },
+        "lineTotalPaise": {
+          "type": "number",
+          "description": "Line total in paise."
+        }
+      },
+      "required": [
+        "orderId",
+        "productId",
+        "title",
+        "sku",
+        "price",
+        "quantity",
+        "lineTotalPaise"
+      ]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Customer PII record isolated to owner or store administrator.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the merchant or account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Customer full name.",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Customer email address.",
+          "minLength": 3,
+          "maxLength": 254,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "phone": {
+          "type": "string",
+          "description": "Customer phone number.",
+          "maxLength": 32
+        },
+        "address": {
+          "type": "string",
+          "description": "Customer street address.",
+          "maxLength": 500
+        },
+        "city": {
+          "type": "string",
+          "description": "Customer city.",
+          "maxLength": 120
+        },
+        "state": {
+          "type": "string",
+          "description": "Customer state.",
+          "maxLength": 120
+        },
+        "postalCode": {
+          "type": "string",
+          "description": "Customer postal code.",
+          "maxLength": 20
+        },
+        "sourceWebsite": {
+          "type": "string",
+          "description": "Originating storefront URL.",
+          "maxLength": 256
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["ownerId", "name", "email", "createdAt", "updatedAt"]
+    },
+    "StoreConnection": {
+      "title": "StoreConnection",
+      "description": "Connected storefront configuration owned by merchant or admin.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the merchant who owns this connection.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "storeName": {
+          "type": "string",
+          "description": "Store display name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "tagline": {
+          "type": "string",
+          "description": "Store tagline.",
+          "maxLength": 160
+        },
+        "domain": {
+          "type": "string",
+          "description": "Connected storefront origin URL.",
+          "minLength": 8,
+          "maxLength": 256
+        },
+        "firestoreDatabaseId": {
+          "type": "string",
+          "description": "Optional storefront Firestore database ID.",
+          "maxLength": 160
+        },
+        "currency": {
+          "type": "string",
+          "description": "Store currency code.",
+          "enum": ["INR"],
+          "maxLength": 3
+        },
+        "autoSyncStorefront": {
+          "type": "boolean",
+          "description": "Whether automatic storefront sync is enabled."
+        },
+        "syncStatus": {
+          "type": "string",
+          "description": "Current sync status.",
+          "enum": ["connected", "paused"],
+          "maxLength": 16
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "storeName",
+        "domain",
+        "currency",
+        "autoSyncStorefront",
+        "syncStatus",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Verified store administrator records."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Non-PII user directory records keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/private/{profileId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Isolated user PII subcollection accessible only to the owner or verified admin."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Storefront catalog products with INR pricing and stock."
+    },
+    "/inventoryMovements/{movementId}": {
+      "schema": { "$ref": "#/entities/InventoryMovement" },
+      "description": "Immutable stock adjustment ledger tied to existing products."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Synced and created customer orders with strict owner/admin PII isolation."
+    },
+    "/orders/{orderId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/OrderLineItem" },
+      "description": "Order line-item subcollection protected by Master Gate on parent order."
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Customer PII directory restricted to owning merchant or verified admin."
+    },
+    "/storeConnections/{connectionId}": {
+      "schema": { "$ref": "#/entities/StoreConnection" },
+      "description": "Connected storefront metadata restricted to owner or verified admin."
+    }
+  }
+}
